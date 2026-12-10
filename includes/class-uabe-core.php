@@ -181,7 +181,10 @@ final class UABE_Core {
             else { $html .= '<span class="uabe-no-cover" aria-hidden="true">📖</span>'; }
             $html .= '</a><h3><a href="' . esc_url(get_permalink($id)) . '">' . esc_html(get_the_title()) . '</a></h3>';
             if ($author) { $html .= '<p class="uabe-author">' . esc_html($author) . '</p>'; }
-            $html .= '<p class="uabe-card-meta">' . sprintf(esc_html(_n('%s оголошення','%s оголошень',$listing_count,'ua-book-encyclopedia')), number_format_i18n($listing_count)) . '</p><a class="uabe-read-more" href="' . esc_url(get_permalink($id)) . '">Про книгу та де придбати →</a></article>';
+            $summary = get_post_meta($id,'_uabe_synopsis',true);
+            if (!$summary) { $summary = get_post_meta($id,'_uabe_about',true); }
+            if ($summary) { $html .= '<p class="uabe-card-summary">' . esc_html(wp_trim_words(wp_strip_all_tags($summary),32,'…')) . '</p>'; }
+            $html .= '<p class="uabe-card-meta">' . sprintf(esc_html(_n('%s оголошення','%s оголошень',$listing_count,'ua-book-encyclopedia')), number_format_i18n($listing_count)) . '</p><a class="uabe-read-more" href="' . esc_url(get_permalink($id)) . '">Повна сторінка книги →</a></article>';
         }
         wp_reset_postdata();
         if (!$q->have_posts() && $search !== '') { $html .= '<p class="uabe-no-results">За цим запитом книг не знайдено.</p>'; }
@@ -625,19 +628,24 @@ final class UABE_Core {
 
     private static function research_sources($title,$author) {
         $out = array();
-        $google = wp_remote_get('https://www.googleapis.com/books/v1/volumes?q=' . rawurlencode('intitle:'.$title.' inauthor:'.$author) . '&maxResults=5',array('timeout'=>20));
-        if (!is_wp_error($google) && 200 === (int)wp_remote_retrieve_response_code($google)) {
-            $d = json_decode(wp_remote_retrieve_body($google),true);
-            foreach ((array)($d['items'] ?? array()) as $item) {
-                $v = $item['volumeInfo'] ?? array();
-                $out[] = array('source'=>'Google Books','title'=>$v['title'] ?? '', 'authors'=>$v['authors'] ?? array(), 'description'=>wp_strip_all_tags($v['description'] ?? ''),'publishedDate'=>$v['publishedDate'] ?? '', 'publisher'=>$v['publisher'] ?? '', 'url'=>$v['infoLink'] ?? '');
+        $google_queries = array('intitle:'.$title.($author !== '' ? ' inauthor:'.$author : ''), $title);
+        foreach (array_unique($google_queries) as $google_query) {
+            $google = wp_remote_get('https://www.googleapis.com/books/v1/volumes?q=' . rawurlencode($google_query) . '&maxResults=10',array('timeout'=>20));
+            if (!is_wp_error($google) && 200 === (int)wp_remote_retrieve_response_code($google)) {
+                $d = json_decode(wp_remote_retrieve_body($google),true);
+                foreach ((array)($d['items'] ?? array()) as $item) {
+                    $v = $item['volumeInfo'] ?? array();
+                    $out[] = array('source'=>'Google Books','title'=>$v['title'] ?? '', 'authors'=>$v['authors'] ?? array(), 'description'=>wp_strip_all_tags($v['description'] ?? ''),'publishedDate'=>$v['publishedDate'] ?? '', 'publisher'=>$v['publisher'] ?? '', 'url'=>$v['infoLink'] ?? '');
+                }
             }
+            if ($out) { break; }
         }
-        $open = wp_remote_get('https://openlibrary.org/search.json?title='.rawurlencode($title).'&author='.rawurlencode($author).'&limit=5',array('timeout'=>20));
+        $open_url = 'https://openlibrary.org/search.json?title='.rawurlencode($title).($author !== '' ? '&author='.rawurlencode($author) : '').'&limit=10';
+        $open = wp_remote_get($open_url,array('timeout'=>20));
         if (!is_wp_error($open) && 200 === (int)wp_remote_retrieve_response_code($open)) {
             $d = json_decode(wp_remote_retrieve_body($open),true);
             foreach ((array)($d['docs'] ?? array()) as $item) {
-                $out[] = array('source'=>'Open Library','title'=>$item['title'] ?? '', 'authors'=>$item['author_name'] ?? array(), 'first_publish_year'=>$item['first_publish_year'] ?? '', 'key'=>$item['key'] ?? '');
+                $out[] = array('source'=>'Open Library','title'=>$item['title'] ?? '', 'authors'=>$item['author_name'] ?? array(), 'first_publish_year'=>$item['first_publish_year'] ?? '', 'key'=>$item['key'] ?? '', 'url'=>!empty($item['key'])?'https://openlibrary.org'.$item['key']:'');
             }
         }
         $wiki = wp_remote_get('https://uk.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='.rawurlencode('"'.$title.'" '.$author).'&gsrlimit=5&prop=extracts|info&exchars=5000&explaintext=1&inprop=url&format=json',array('timeout'=>20,'headers'=>array('User-Agent'=>'UA-Book-Encyclopedia/1.1 (+https://bookmarket.pp.ua/)')));
