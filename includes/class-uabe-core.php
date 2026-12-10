@@ -123,7 +123,7 @@ final class UABE_Core {
     public static function catalog_shortcode($atts = array()) {
         $atts = shortcode_atts(array('view'=>'auto','columns'=>3,'count'=>-1), $atts, 'ua_book_catalog');
         $s = self::settings();
-        if ($atts['view'] === 'grid' && !empty($s['grid_preset_id']) && class_exists('UACPG_Renderer')) {
+        if ($atts['view'] === 'grid' && !empty($s['grid_preset_id']) && class_exists('UACPG_Renderer') && function_exists('uacpg_is_pro') && uacpg_is_pro()) {
             return UACPG_Renderer::render_grid(absint($s['grid_preset_id']), array('post_type'=>self::CPT));
         }
         $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>max(-1,(int)$atts['count']),'orderby'=>'title','order'=>'ASC','no_found_rows'=>true));
@@ -384,8 +384,12 @@ final class UABE_Core {
             if ($href === '' || strpos($href,'#') === 0) { continue; }
             $absolute = wp_parse_url($href,PHP_URL_SCHEME) ? $href : home_url($href);
             $host = wp_parse_url($absolute,PHP_URL_HOST);
-            if ($host !== 'bookmarket.pp.ua') { continue; }
+            if (!in_array(strtolower((string)$host),array('bookmarket.pp.ua','youtube.com','www.youtube.com','youtu.be','www.youtu.be','vimeo.com','www.vimeo.com'),true)) { continue; }
             $title = trim(preg_replace('/\s+/u',' ',wp_strip_all_tags($a->textContent)));
+            if ($title === '') {
+                $heading = $a->getElementsByTagName('h2')->item(0) ?: $a->getElementsByTagName('h3')->item(0);
+                if ($heading) { $title = trim(wp_strip_all_tags($heading->textContent)); }
+            }
             $img = $a->getElementsByTagName('img')->item(0);
             $image = $img ? $img->getAttribute('src') : '';
             if ($image && !wp_parse_url($image,PHP_URL_SCHEME)) { $image = home_url($image); }
