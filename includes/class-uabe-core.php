@@ -449,13 +449,14 @@ final class UABE_Core {
         if (!is_array($existing_sources)) { $existing_sources = array(); }
         update_post_meta($id,'_uabe_sources',array_values(array_unique(array_merge($existing_sources,$source_urls))));
 
+        $required_fields = array('about','synopsis','background','plot','characters','events','ending');
         $filled = 0;
-        foreach (array('about','synopsis','background','plot','characters','events','ending') as $field) {
+        foreach ($required_fields as $field) {
             if (get_post_meta($id,'_uabe_'.$field,true)) { $filled++; }
         }
         if ($filled || $phrases) {
             update_post_meta($id,'_uabe_generated_at',time());
-            update_post_meta($id,'_uabe_generation_status','complete');
+            update_post_meta($id,'_uabe_generation_status',$filled === count($required_fields) ? 'complete' : 'partial');
             delete_post_meta($id,'_uabe_generation_error');
             return true;
         }
@@ -675,6 +676,7 @@ final class UABE_Core {
         $s = self::settings(); $result = get_option('uabe_last_sync_result',array()); $film_result = get_option('uabe_last_films_import',array());
         $total_books = (int)(wp_count_posts(self::CPT)->publish ?? 0);
         $done_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'complete')));
+        $partial_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'partial')));
         $queued_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'queued')));
         $failed_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'error')));
         echo '<div class="wrap"><h1>UA Book Encyclopedia</h1>';
@@ -687,7 +689,7 @@ final class UABE_Core {
         echo '<tr><th>ID сітки UA Category Posts Grid</th><td><input type="number" min="0" name="'.esc_attr(self::OPTION).'[grid_preset_id]" value="'.absint($s['grid_preset_id']).'"><p class="description">Необов’язково. Вкажи ID готового пресета сітки для виводу каталогу.</p></td></tr></table>';
         submit_button('Зберегти налаштування'); echo '</form>';
         echo '<hr><h2>Синхронізація та імпорт</h2>';
-        echo '<p>Автоматичне наповнення з відкритих джерел: готово '.absint($done_books).' / '.absint($total_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. Платні API та ключі не використовуються.</p>';
+        echo '<p>Автоматичне наповнення з відкритих джерел: повністю заповнено '.absint($done_books).' / '.absint($total_books).'; частково заповнено '.absint($partial_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. Платні API та ключі не використовуються. Часткові записи не позначаються як повністю готові.</p>';
         echo '<p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
         if ($result) { echo '<p>Перевірено оголошень: '.absint($result['processed']??0).'; нових книг: '.absint($result['created']??0).'; прив’язано оголошень: '.absint($result['linked']??0).'.</p>'; }
         if ($film_result) { echo '<p>Останній імпорт екранізацій з /films/: додано '.absint($film_result['count']??0).'. '.(!empty($film_result['error'])?'Помилка: '.esc_html($film_result['error']):'').'</p>'; }
