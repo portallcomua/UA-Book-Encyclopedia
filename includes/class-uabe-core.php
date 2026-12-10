@@ -123,8 +123,8 @@ final class UABE_Core {
     public static function catalog_shortcode($atts = array()) {
         $atts = shortcode_atts(array('view'=>'auto','columns'=>3,'count'=>-1), $atts, 'ua_book_catalog');
         $s = self::settings();
-        if ($atts['view'] === 'grid' && !empty($s['grid_preset_id']) && shortcode_exists('ua_posts_grid')) {
-            return do_shortcode('[ua_posts_grid id="' . absint($s['grid_preset_id']) . '"]');
+        if ($atts['view'] === 'grid' && !empty($s['grid_preset_id']) && class_exists('UACPG_Renderer')) {
+            return UACPG_Renderer::render_grid(absint($s['grid_preset_id']), array('post_type'=>self::CPT));
         }
         $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>max(-1,(int)$atts['count']),'orderby'=>'title','order'=>'ASC','no_found_rows'=>true));
         wp_enqueue_style('uabe-public');
@@ -465,7 +465,7 @@ final class UABE_Core {
         echo '<table class="form-table"><tr><th>Тип запису оголошень</th><td><input name="'.esc_attr(self::OPTION).'[listing_post_type]" value="'.esc_attr($s['listing_post_type']).'"><p class="description">Для HivePress зазвичай hp_listing.</p></td></tr>';
         echo '<tr><th>Meta key автора</th><td><input name="'.esc_attr(self::OPTION).'[author_meta_key]" value="'.esc_attr($s['author_meta_key']).'" placeholder="автоматичне визначення"></td></tr>';
         if (UABE_EDITION !== 'wporg') {
-            echo '<tr><th>OpenAI API key</th><td><input type="password" autocomplete="new-password" style="width:420px" name="'.esc_attr(self::OPTION).'[openai_api_key]" value="'.esc_attr($s['openai_api_key']).'"><p class="description">Ключ зберігається лише в налаштуваннях цього сайту. Для автоматичної генерації потрібна активна PRO-ліцензія.</p></td></tr>';
+            echo '<tr><th>OpenAI API key</th><td><input type="password" autocomplete="new-password" style="width:420px" name="'.esc_attr(self::OPTION).'[openai_api_key]" value="" placeholder="Залиште порожнім, щоб не змінювати збережений ключ"><p class="description">Ключ зберігається лише в налаштуваннях цього сайту. Для автоматичної генерації потрібна активна PRO-ліцензія.</p></td></tr>';
             echo '<tr><th>Модель</th><td><input name="'.esc_attr(self::OPTION).'[openai_model]" value="'.esc_attr($s['openai_model']).'"></td></tr>';
             echo '<tr><th>Автогенерація</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_generate]" value="1" '.checked($s['auto_generate'],1,false).'> Генерувати сторінку книги після першого виявлення</label></td></tr>';
         }
