@@ -1,0 +1,1 @@
+document.addEventListener('click',function(e){var b=e.target.closest('.uabe-phrase-toggle');if(!b)return;var p=b.nextElementSibling;if(!p)return;var open=b.getAttribute('aria-expanded')==='true';b.setAttribute('aria-expanded',open?'false':'true');p.hidden=open;var mark=b.querySelector('[aria-hidden="true"]');if(mark)mark.textContent=open?'＋':'−';});
