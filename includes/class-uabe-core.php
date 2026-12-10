@@ -22,6 +22,7 @@ final class UABE_Core {
         add_action('admin_post_uabe_generate', array(__CLASS__, 'admin_generate'));
         add_action('admin_post_uabe_import_films', array(__CLASS__, 'admin_import_films'));
         add_action('admin_post_uabe_generate_all', array(__CLASS__, 'admin_generate_all'));
+        add_action('admin_post_uabe_generate_all', array(__CLASS__, 'admin_generate_all'));
         add_filter('the_content', array(__CLASS__, 'single_content'), 30);
         add_filter('manage_' . self::CPT . '_posts_columns', array(__CLASS__, 'columns'));
         add_action('manage_' . self::CPT . '_posts_custom_column', array(__CLASS__, 'column_content'), 10, 2);
@@ -153,7 +154,7 @@ final class UABE_Core {
             return UACPG_Renderer::render_grid(absint($s['grid_preset_id']), array('post_type'=>self::CPT));
         }
         $search = isset($_GET['uabe_q']) ? sanitize_text_field(wp_unslash($_GET['uabe_q'])) : '';
-        $args = array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>max(-1,(int)$atts['count']),'orderby'=>'title','order'=>'ASC','no_found_rows'=>true);
+        $args = array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>max(-1,(int)$atts['count']),'orderby'=>'title','order'=>'ASC','no_found_rows'=>false);
         if ($search !== '') {
             $args['meta_query'] = array('relation'=>'OR',
                 array('key'=>'_uabe_author','value'=>$search,'compare'=>'LIKE'),
@@ -311,8 +312,9 @@ final class UABE_Core {
                 }
                 update_post_meta($listing_id,'_uabe_book_id',$book_id);
                 $processed++;
-                if (UABE_EDITION !== 'wporg' && !empty($s['auto_generate']) && !empty($s['openai_api_key']) && !self::has_generated_content($book_id) && self::can_generate() && !wp_next_scheduled('uabe_generate_book_event',array($book_id))) {
-                    wp_schedule_single_event(time() + 90 + ($created * 45), 'uabe_generate_book_event', array($book_id));
+                if (UABE_EDITION !== 'wporg' && !empty($s['auto_generate']) && !empty($s['openai_api_key']) && !self::has_generated_content($book_id) && self::can_generate()) {
+                    update_post_meta($book_id,'_uabe_generation_status','queued');
+                    if (!wp_next_scheduled('uabe_generate_batch_event')) { wp_schedule_single_event(time()+90,'uabe_generate_batch_event'); }
                 }
             }
             $max = (int)$q->max_num_pages;
@@ -420,7 +422,7 @@ final class UABE_Core {
         if (empty($s['openai_api_key'])) { return; }
         $ids = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>3,'fields'=>'ids','meta_query'=>array('relation'=>'OR',
             array('key'=>'_uabe_generation_status','compare'=>'NOT EXISTS'),
-            array('key'=>'_uabe_generation_status','value'=>array('queued','error','missing_key','no_sources'),'compare'=>'IN')
+            array('key'=>'_uabe_generation_status','value'=>'queued','compare'=>'=')
         )));
         foreach ($ids as $id) {
             $r = self::generate_book($id);
@@ -429,7 +431,7 @@ final class UABE_Core {
         }
         $remaining = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_query'=>array('relation'=>'OR',
             array('key'=>'_uabe_generation_status','compare'=>'NOT EXISTS'),
-            array('key'=>'_uabe_generation_status','value','compare'=>'=')
+            array('key'=>'_uabe_generation_status','value'=>'queued','compare'=>'=')
         )));
         if ($remaining && !wp_next_scheduled('uabe_generate_batch_event')) { wp_schedule_single_event(time()+90,'uabe_generate_batch_event'); }
     }
@@ -580,7 +582,8 @@ final class UABE_Core {
         echo '<hr><h2>Синхронізація та імпорт</h2><p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
         if ($result) { echo '<p>Перевірено оголошень: '.absint($result['processed']??0).'; нових книг: '.absint($result['created']??0).'; прив’язано оголошень: '.absint($result['linked']??0).'.</p>'; }
         echo '<a class="button button-primary" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_sync'),'uabe_sync')).'">Синхронізувати зараз</a> ';
-        echo '<a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'),'uabe_import_films')).'">Імпортувати екранізації з BookMarket</a>';
+        echo '<a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'),'uabe_import_films')).'">Імпортувати екранізації з BookMarket</a> '; 
+        if (UABE_EDITION !== 'wporg') { echo '<a class="button button-primary" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all'),'uabe_generate_all')).'">Поставити всі книги в чергу AI-генерації</a>'; }
         echo '<p><code>[ua_book_catalog]</code> — каталог; <code>[ua_winged_phrases]</code> — розгортання фраз; <code>[ua_book_grid]</code> — каталог із налаштованим пресетом Grid.</p>';
         echo '<p>Сторінки: <a href="'.esc_url(home_url('/encyclopedia/')).'" target="_blank">/encyclopedia/</a> · <a href="'.esc_url(home_url('/winged-phrases/')).'" target="_blank">/winged-phrases/</a></p>';
         echo '</div>';
@@ -599,6 +602,15 @@ final class UABE_Core {
         $r = self::import_films();
         $n = is_wp_error($r) ? 0 : absint($r);
         wp_safe_redirect(add_query_arg('uabe_films',$n,admin_url('edit.php?post_type='.self::CPT.'&page=uabe-settings'))); exit;
+    }
+
+    public static function admin_generate_all() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden'); }
+        check_admin_referer('uabe_generate_all');
+        if (!self::can_generate()) { wp_die('Для генерації потрібна активна PRO-ліцензія.'); }
+        if (empty(self::settings()['openai_api_key'])) { wp_die('Спочатку додайте OpenAI API key у налаштуваннях енциклопедії.'); }
+        $queued = self::queue_all_books();
+        wp_safe_redirect(add_query_arg('uabe_queued',$queued,admin_url('edit.php?post_type='.self::CPT.'&page=uabe-settings'))); exit;
     }
 
     public static function admin_generate() {
@@ -625,22 +637,32 @@ final class UABE_Core {
 
     public static function render_book_metabox($post) {
         wp_nonce_field('uabe_book_meta','uabe_book_meta_nonce');
-        $author = get_post_meta($post->ID,'_uabe_author',true);
-        $synopsis = get_post_meta($post->ID,'_uabe_synopsis',true);
-        $plot = get_post_meta($post->ID,'_uabe_plot',true);
-        $phrases = get_post_meta($post->ID,'_uabe_phrases',true);
-        if (!is_array($phrases)) { $phrases = array(); }
-        $lines = array();
-        foreach ($phrases as $p) { if (!empty($p['text'])) { $lines[] = $p['text'] . (!empty($p['context']) ? ' | ' . $p['context'] : ''); } }
-        echo '<p><label><strong>Автор</strong><br><input type="text" name="uabe_author" value="'.esc_attr($author).'" class="widefat"></label></p>';
-        echo '<p><label><strong>Короткий опис</strong><br><textarea name="uabe_synopsis" rows="4" class="widefat">'.esc_textarea($synopsis).'</textarea></label></p>';
-        echo '<p><label><strong>Переказ сюжету</strong><br><textarea name="uabe_plot" rows="8" class="widefat">'.esc_textarea($plot).'</textarea></label></p>';
+        $fields = array(
+            'author'=>array('Автор',get_post_meta($post->ID,'_uabe_author',true),1),
+            'about'=>array('Про книгу',get_post_meta($post->ID,'_uabe_about',true),4),
+            'synopsis'=>array('Короткий опис',get_post_meta($post->ID,'_uabe_synopsis',true),4),
+            'background'=>array('Передумови та історія створення',get_post_meta($post->ID,'_uabe_background',true),5),
+            'plot'=>array('Переказ сюжету',get_post_meta($post->ID,'_uabe_plot',true),8),
+            'characters'=>array('Головні персонажі',get_post_meta($post->ID,'_uabe_characters',true),5),
+            'events'=>array('Основні події',get_post_meta($post->ID,'_uabe_events',true),5),
+            'ending'=>array('Фінал книги',get_post_meta($post->ID,'_uabe_ending',true),5)
+        );
+        $phrases = get_post_meta($post->ID,'_uabe_phrases',true); if (!is_array($phrases)) { $phrases = array(); }
+        $lines = array(); foreach ($phrases as $p) { if (!empty($p['text'])) { $lines[] = $p['text'] . (!empty($p['context']) ? ' | ' . $p['context'] : ''); } }
+        foreach ($fields as $key=>$field) {
+            echo '<p><label><strong>'.esc_html($field[0]).'</strong><br>';
+            if ($key === 'author') { echo '<input type="text" name="uabe_author" value="'.esc_attr($field[1]).'" class="widefat">'; }
+            else { echo '<textarea name="uabe_'.$key.'" rows="'.absint($field[2]).'" class="widefat">'.esc_textarea($field[1]).'</textarea>'; }
+            echo '</label></p>';
+        }
         echo '<p><label><strong>Крилаті фрази (одна на рядок; після вертикальної риски — контекст)</strong><br><textarea name="uabe_phrases" rows="6" class="widefat">'.esc_textarea(implode("\n",$lines)).'</textarea></label></p>';
+        $status = get_post_meta($post->ID,'_uabe_generation_status',true);
+        if ($status) { echo '<p><strong>Статус AI:</strong> '.esc_html($status).'</p>'; }
         if (UABE_EDITION !== 'wporg') {
             echo '<p><a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate&book_id='.$post->ID),'uabe_generate_'.$post->ID)).'">Згенерувати / оновити матеріал через AI</a></p>';
             if (!self::can_generate()) { echo '<p class="description">Для AI-генерації потрібна активна PRO-ліцензія через UA Project Manager → Pay Box.</p>'; }
         }
-        echo '<p class="description">Обкладинка задається стандартним блоком «Зображення запису». Книги автоматично публікуються після створення.</p>';
+        echo '<p class="description">Обкладинка задається стандартним блоком «Зображення запису». Усі поля можна відредагувати вручну.</p>';
     }
 
     public static function render_listing_metabox($post) {
@@ -666,20 +688,23 @@ final class UABE_Core {
     public static function save_book_meta($post_id,$post) {
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) { return; }
         if (!current_user_can('edit_post',$post_id)) { return; }
-        if (isset($_POST['uabe_author']) && check_admin_referer('uabe_book_meta','uabe_book_meta_nonce')) {
-            update_post_meta($post_id,'_uabe_author',sanitize_text_field(wp_unslash($_POST['uabe_author'])));
+        if (!isset($_POST['uabe_book_meta_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['uabe_book_meta_nonce'])),'uabe_book_meta')) { return; }
+        if (isset($_POST['uabe_author'])) {
+            $author = sanitize_text_field(wp_unslash($_POST['uabe_author']));
+            update_post_meta($post_id,'_uabe_author',$author);
             update_post_meta($post_id,'_uabe_title_key',self::normalize($post->post_title));
-            update_post_meta($post_id,'_uabe_author_key',self::normalize($_POST['uabe_author']));
-            if (isset($_POST['uabe_synopsis'])) { update_post_meta($post_id,'_uabe_synopsis',sanitize_textarea_field(wp_unslash($_POST['uabe_synopsis']))); }
-            if (isset($_POST['uabe_plot'])) { update_post_meta($post_id,'_uabe_plot',sanitize_textarea_field(wp_unslash($_POST['uabe_plot']))); }
-            if (isset($_POST['uabe_phrases'])) {
-                $items = array();
-                foreach (preg_split('/\r\n|\r|\n/',wp_unslash($_POST['uabe_phrases'])) as $line) {
-                    $parts = explode('|',$line,2); $phrase = sanitize_text_field(trim($parts[0]));
-                    if ($phrase !== '') { $items[] = array('text'=>$phrase,'context'=>sanitize_text_field(trim($parts[1] ?? ''))); }
-                }
-                update_post_meta($post_id,'_uabe_phrases',$items);
+            update_post_meta($post_id,'_uabe_author_key',self::normalize($author));
+        }
+        foreach (array('about','synopsis','background','plot','characters','events','ending') as $field) {
+            if (isset($_POST['uabe_'.$field])) { update_post_meta($post_id,'_uabe_'.$field,sanitize_textarea_field(wp_unslash($_POST['uabe_'.$field]))); }
+        }
+        if (isset($_POST['uabe_phrases'])) {
+            $items = array();
+            foreach (preg_split('/\r\n|\r|\n/',wp_unslash($_POST['uabe_phrases'])) as $line) {
+                $parts = explode('|',$line,2); $phrase = sanitize_text_field(trim($parts[0]));
+                if ($phrase !== '') { $items[] = array('text'=>$phrase,'context'=>sanitize_text_field(trim($parts[1] ?? ''))); }
             }
+            update_post_meta($post_id,'_uabe_phrases',$items);
         }
     }
 }
