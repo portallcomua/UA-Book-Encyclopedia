@@ -763,13 +763,21 @@ final class UABE_Core {
         );
         $phrases = get_post_meta($post->ID,'_uabe_phrases',true); if (!is_array($phrases)) { $phrases = array(); }
         $lines = array(); foreach ($phrases as $p) { if (!empty($p['text'])) { $lines[] = $p['text'] . (!empty($p['context']) ? ' | ' . $p['context'] : ''); } }
+        $films = get_post_meta($post->ID,'_uabe_films',true); if (!is_array($films)) { $films = array(); }
+        $film_lines = array();
+        foreach ($films as $film) {
+            if (!empty($film['title']) && !empty($film['url'])) {
+                $film_lines[] = $film['title'] . ' | ' . $film['url'] . (!empty($film['image']) ? ' | ' . $film['image'] : '');
+            }
+        }
         foreach ($fields as $key=>$field) {
             echo '<p><label><strong>'.esc_html($field[0]).'</strong><br>';
             if ($key === 'author') { echo '<input type="text" name="uabe_author" value="'.esc_attr($field[1]).'" class="widefat">'; }
             else { echo '<textarea name="uabe_'.$key.'" rows="'.absint($field[2]).'" class="widefat">'.esc_textarea($field[1]).'</textarea>'; }
             echo '</label></p>';
         }
-        echo '<p><label><strong>Крилаті фрази (одна на рядок; після вертикальної риски — контекст)</strong><br><textarea name="uabe_phrases" rows="6" class="widefat">'.esc_textarea(implode("\n",$lines)).'</textarea></label></p>';
+        echo '<p><label><strong>Крилаті фрази (одна на рядок; після вертикальної риски — автор/контекст)</strong><br><textarea name="uabe_phrases" rows="6" class="widefat">'.esc_textarea(implode("\n",$lines)).'</textarea></label></p>';
+        echo '<p><label><strong>Екранізації (назва | URL відео | URL зображення; один запис на рядок)</strong><br><textarea name="uabe_films" rows="5" class="widefat">'.esc_textarea(implode("\n",$film_lines)).'</textarea></label></p>';
         $status = get_post_meta($post->ID,'_uabe_generation_status',true);
         if ($status) { echo '<p><strong>Статус наповнення:</strong> '.esc_html($status).'</p>'; }
         echo '<p><a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate&book_id='.$post->ID),'uabe_generate_'.$post->ID)).'">Оновити відомості з безкоштовних джерел</a></p>';
@@ -816,6 +824,19 @@ final class UABE_Core {
                 if ($phrase !== '') { $items[] = array('text'=>$phrase,'context'=>sanitize_text_field(trim($parts[1] ?? ''))); }
             }
             update_post_meta($post_id,'_uabe_phrases',$items);
+        }
+        if (isset($_POST['uabe_films'])) {
+            $items = array();
+            foreach (preg_split('/\r\n|\r|\n/',wp_unslash($_POST['uabe_films'])) as $line) {
+                $parts = array_map('trim',explode('|',$line,3));
+                $film_title = sanitize_text_field($parts[0] ?? '');
+                $film_url = esc_url_raw($parts[1] ?? '');
+                $film_image = esc_url_raw($parts[2] ?? '');
+                if ($film_title !== '' && $film_url !== '' && wp_http_validate_url($film_url)) {
+                    $items[] = array('title'=>$film_title,'url'=>$film_url,'image'=>($film_image && wp_http_validate_url($film_image)) ? $film_image : '');
+                }
+            }
+            update_post_meta($post_id,'_uabe_films',$items);
         }
     }
 }
