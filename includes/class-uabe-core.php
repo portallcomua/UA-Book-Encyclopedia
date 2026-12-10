@@ -9,6 +9,8 @@ final class UABE_Core {
 
     public static function init() {
         add_action('init', array(__CLASS__, 'register_cpt'));
+        add_action('init', array(__CLASS__, 'maybe_flush_rewrites'), 99);
+        add_action('template_redirect', array(__CLASS__, 'legacy_book_redirect'), 1);
         add_action('init', array(__CLASS__, 'shortcodes'));
         add_action('init', array(__CLASS__, 'maybe_schedule'));
         add_action(self::CRON, array(__CLASS__, 'sync_bookmarket'));
@@ -64,11 +66,33 @@ final class UABE_Core {
             'public' => true,
             'show_in_rest' => true,
             'has_archive' => false,
-            'rewrite' => array('slug' => 'encyclopedia', 'with_front' => false),
+            'rewrite' => array('slug' => 'book', 'with_front' => false),
             'menu_icon' => 'dashicons-book-alt',
             'supports' => array('title', 'editor', 'excerpt', 'thumbnail', 'revisions'),
             'show_in_nav_menus' => true,
         ));
+    }
+
+    /** Flush rewrite rules once after upgrading the book URL base. */
+    public static function maybe_flush_rewrites() {
+        if (get_option('uabe_book_rewrite_version') !== '2') {
+            flush_rewrite_rules(false);
+            update_option('uabe_book_rewrite_version', '2', false);
+        }
+    }
+
+    /** Preserve legacy /encyclopedia/{book}/ links after moving books to /book/{book}/. */
+    public static function legacy_book_redirect() {
+        if (is_admin() || is_preview() || (defined('REST_REQUEST') && REST_REQUEST)) { return; }
+        $path = trim((string) wp_parse_url(wp_unslash($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/');
+        if (!preg_match('#^encyclopedia/([^/]+)/?$#', $path, $matches)) { return; }
+        $book = get_page_by_path(sanitize_title($matches[1]), OBJECT, self::CPT);
+        if (!$book || $book->post_status !== 'publish') { return; }
+        $target = get_permalink($book);
+        if ($target) {
+            wp_safe_redirect($target, 301);
+            exit;
+        }
     }
 
     public static function activate() {
