@@ -324,7 +324,9 @@ final class UABE_Core {
         $s['last_error'] = '';
         update_option(self::OPTION,$s,false);
         update_option('uabe_last_sync_result',array('processed'=>$processed,'created'=>$created,'linked'=>$linked,'time'=>time()),false);
-        return array('processed'=>$processed,'created'=>$created,'linked'=>$linked);
+        $film_result = self::import_films();
+        update_option('uabe_last_films_import',array('count'=>is_wp_error($film_result)?0:absint($film_result),'error'=>is_wp_error($film_result)?$film_result->get_error_message():'','time'=>time()),false);
+        return array('processed'=>$processed,'created'=>$created,'linked'=>$linked,'films'=>is_wp_error($film_result)?0:absint($film_result));
     }
 
     private static function listing_author($listing_id,$s) {
@@ -564,7 +566,7 @@ final class UABE_Core {
 
     public static function settings_page() {
         if (!current_user_can('manage_options')) { return; }
-        $s = self::settings(); $result = get_option('uabe_last_sync_result',array());
+        $s = self::settings(); $result = get_option('uabe_last_sync_result',array()); $film_result = get_option('uabe_last_films_import',array());
         $total_books = (int)(wp_count_posts(self::CPT)->publish ?? 0);
         $done_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'complete')));
         $queued_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'queued')));
@@ -586,6 +588,7 @@ final class UABE_Core {
         if (UABE_EDITION !== 'wporg') { echo '<p>AI-матеріали: готово '.absint($done_books).' / '.absint($total_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. Для заповнення каталогу потрібні активна PRO-ліцензія та OpenAI API key.</p>'; }
         echo '<p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
         if ($result) { echo '<p>Перевірено оголошень: '.absint($result['processed']??0).'; нових книг: '.absint($result['created']??0).'; прив’язано оголошень: '.absint($result['linked']??0).'.</p>'; }
+        if ($film_result) { echo '<p>Останній імпорт екранізацій з /films/: додано '.absint($film_result['count']??0).'. '.(!empty($film_result['error'])?'Помилка: '.esc_html($film_result['error']):'').'</p>'; }
         echo '<a class="button button-primary" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_sync'),'uabe_sync')).'">Синхронізувати зараз</a> ';
         echo '<a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'),'uabe_import_films')).'">Імпортувати екранізації з BookMarket</a> '; 
         if (UABE_EDITION !== 'wporg') { echo '<a class="button button-primary" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all'),'uabe_generate_all')).'">Поставити всі книги в чергу AI-генерації</a>'; }
