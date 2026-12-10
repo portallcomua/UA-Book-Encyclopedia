@@ -23,9 +23,18 @@ jobs:
           mkdir -p dist
           rm -rf build
           mkdir -p build/pro/ua-book-encyclopedia build/wporg/ua-book-encyclopedia
-          rsync -a --exclude='.git' --exclude='dist' --exclude='build' --exclude='wordpress-org-assets' ./ build/pro/ua-book-encyclopedia/
-          rsync -a --exclude='.git' --exclude='dist' --exclude='build' --exclude='includes/class-uabe-paybox.php' --exclude='includes/class-uabe-updater.php' --exclude='wordpress-org-assets' ./ build/wporg/ua-book-encyclopedia/
+          rsync -a --exclude='.git' --exclude='dist' --exclude='build' --exclude='wordpress-org-assets' --exclude='.github' --exclude='README.md' --exclude='mailing-template.md' ./ build/pro/ua-book-encyclopedia/
+          rsync -a --exclude='.git' --exclude='dist' --exclude='build' --exclude='includes/class-uabe-paybox.php' --exclude='includes/class-uabe-updater.php' --exclude='wordpress-org-assets' --exclude='.github' --exclude='README.md' --exclude='mailing-template.md' ./ build/wporg/ua-book-encyclopedia/
           sed -i "s/define('UABE_EDITION', 'pro')/define('UABE_EDITION', 'wporg')/" build/wporg/ua-book-encyclopedia/ua-book-encyclopedia.php
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq librsvg2-bin
+          rsvg-convert -w 128 -h 128 wordpress-org-assets/icon.svg > dist/icon-128x128.png
+          rsvg-convert -w 256 -h 256 wordpress-org-assets/icon.svg > dist/icon-256x256.png
+          rsvg-convert -w 772 -h 250 wordpress-org-assets/banner.svg > dist/banner-772x250.png
+          rsvg-convert -w 1544 -h 500 wordpress-org-assets/banner.svg > dist/banner-1544x500.png
+          rsvg-convert -w 1280 -h 800 wordpress-org-assets/screenshot-1.svg > dist/screenshot-1.png
+          rsvg-convert -w 1280 -h 800 wordpress-org-assets/screenshot-2.svg > dist/screenshot-2.png
+          cp mailing-template.md dist/mailing-template.md
           (cd build/pro && zip -qr ../../dist/ua-book-encyclopedia-pro.zip ua-book-encyclopedia)
           (cd build/wporg && zip -qr ../../dist/ua-book-encyclopedia-wporg.zip ua-book-encyclopedia)
           sha256sum dist/*.zip > dist/SHA256SUMS.txt
@@ -40,7 +49,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/main' && 'v1.0.0' || github.ref_name }}
+          tag_name: ${{ github.ref == 'refs/heads/main' && 'v1.0.1' || github.ref_name }}
           target_commitish: ${{ github.sha }}
           overwrite_files: true
           generate_release_notes: true
@@ -49,3 +58,5 @@ jobs:
             dist/ua-book-encyclopedia-wporg.zip
             dist/SHA256SUMS.txt
             dist/wordpress-org-assets/*
+            dist/*.png
+            dist/mailing-template.md
