@@ -369,7 +369,7 @@ final class UABE_Core {
         return true;
     }
 
-    /** Fill verified book data from free public catalogues; never invent plot details. */
+    /** Import verifiable catalogue and encyclopedia data without paid APIs or fabricated facts. */
     public static function generate_book($id) {
         $id = absint($id);
         if (!$id || get_post_type($id) !== self::CPT) { return new WP_Error('uabe_book','Книгу не знайдено.'); }
@@ -381,7 +381,13 @@ final class UABE_Core {
             update_post_meta($id,'_uabe_generation_status','no_sources');
             return new WP_Error('uabe_no_sources','У безкоштовних каталогах не знайдено підтверджених відомостей про цю книгу.');
         }
-        $descriptions = array(); $bibliography = array(); $source_urls = array();
+
+        $bibliography = array();
+        $descriptions = array();
+        $source_urls = array();
+        $sections = array();
+        $phrases = get_post_meta($id,'_uabe_phrases',true);
+        if (!is_array($phrases)) { $phrases = array(); }
         $wanted_title = self::normalize($title);
         foreach ($sources as $source) {
             $source_title = self::normalize($source['title'] ?? '');
@@ -394,28 +400,106 @@ final class UABE_Core {
                 $extract = trim(wp_strip_all_tags($source['extract']));
                 if (strlen($extract) > 120) { $descriptions[] = $extract; }
             }
-            if (!empty($source['authors']) && is_array($source['authors']) && !$author) { $author = sanitize_text_field($source['authors'][0]); update_post_meta($id,'_uabe_author',$author); update_post_meta($id,'_uabe_author_key',self::normalize($author)); $bibliography[] = 'Автор: ' . implode(', ', array_map('sanitize_text_field',$source['authors'])); }
+            if (!empty($source['authors']) && is_array($source['authors']) && !$author) {
+                $author = sanitize_text_field($source['authors'][0]);
+                update_post_meta($id,'_uabe_author',$author);
+                update_post_meta($id,'_uabe_author_key',self::normalize($author));
+                $bibliography[] = 'Автор: ' . implode(', ', array_map('sanitize_text_field',$source['authors']));
+            }
             if (!empty($source['publishedDate'])) { $bibliography[] = 'Рік видання: ' . sanitize_text_field($source['publishedDate']); }
             if (!empty($source['first_publish_year'])) { $bibliography[] = 'Перше видання: ' . absint($source['first_publish_year']); }
             if (!empty($source['publisher'])) { $bibliography[] = 'Видавець: ' . sanitize_text_field($source['publisher']); }
             if (!empty($source['url']) && wp_http_validate_url($source['url'])) { $source_urls[] = esc_url_raw($source['url']); }
+
+            if (($source['source'] ?? '') === 'Українська Вікіпедія' && !empty($source['title'])) {
+                $wiki_data = self::wikipedia_book_sections($source['title']);
+                foreach ($wiki_data as $field=>$value) {
+                    if ($value !== '' && empty($sections[$field])) { $sections[$field] = $value; }
+                }
+            }
+            if (($source['source'] ?? '') === 'Українські Вікіцитати' && !empty($source['quotes'])) {
+                foreach ($source['quotes'] as $quote) {
+                    if (empty($quote['text'])) { continue; }
+                    $exists = false;
+                    foreach ($phrases as $old) {
+                        if (is_array($old) && self::normalize($old['text'] ?? '') === self::normalize($quote['text'])) { $exists = true; break; }
+                    }
+                    if (!$exists) { $phrases[] = $quote; }
+                }
+            }
         }
+
         $descriptions = array_values(array_unique($descriptions));
-        $about = get_post_meta($id,'_uabe_about',true);
-        $synopsis = get_post_meta($id,'_uabe_synopsis',true);
-        if (!$about && $bibliography) { update_post_meta($id,'_uabe_about',sanitize_textarea_field(implode("\n",array_unique($bibliography)))); $about = true; }
-        if (!$synopsis && $descriptions) { update_post_meta($id,'_uabe_synopsis',sanitize_textarea_field($descriptions[0])); $synopsis = true; }
+        $fields = array(
+            'about' => $bibliography ? sanitize_textarea_field(implode("\n",array_unique($bibliography))) : '',
+            'synopsis' => !empty($descriptions[0]) ? sanitize_textarea_field($descriptions[0]) : '',
+            'background' => $sections['background'] ?? '',
+            'plot' => $sections['plot'] ?? '',
+            'characters' => $sections['characters'] ?? '',
+            'events' => $sections['events'] ?? '',
+            'ending' => $sections['ending'] ?? ''
+        );
+        foreach ($fields as $field=>$value) {
+            if ($value !== '' && !get_post_meta($id,'_uabe_'.$field,true)) {
+                update_post_meta($id,'_uabe_'.$field,$value);
+            }
+        }
+        if ($phrases) { update_post_meta($id,'_uabe_phrases',$phrases); }
         $existing_sources = get_post_meta($id,'_uabe_sources',true);
         if (!is_array($existing_sources)) { $existing_sources = array(); }
         update_post_meta($id,'_uabe_sources',array_values(array_unique(array_merge($existing_sources,$source_urls))));
-        if ($about || $synopsis) {
+
+        $filled = 0;
+        foreach (array('about','synopsis','background','plot','characters','events','ending') as $field) {
+            if (get_post_meta($id,'_uabe_'.$field,true)) { $filled++; }
+        }
+        if ($filled || $phrases) {
             update_post_meta($id,'_uabe_generated_at',time());
             update_post_meta($id,'_uabe_generation_status','complete');
             delete_post_meta($id,'_uabe_generation_error');
             return true;
         }
         update_post_meta($id,'_uabe_generation_status','needs_editorial_content');
-        return new WP_Error('uabe_no_description','Знайдено джерела, але немає підтвердженого опису. Решту розділів можна заповнити вручну.');
+        return new WP_Error('uabe_no_description','Знайдено джерела, але вони не містять достатніх підтверджених відомостей. Заповни відсутні розділи вручну.');
+    }
+
+    /** Extract article sections only when an actual matching Wikipedia article exists. */
+    private static function wikipedia_book_sections($page_title) {
+        $url = 'https://uk.wikipedia.org/w/api.php?action=parse&page=' . rawurlencode($page_title) . '&prop=wikitext&format=json';
+        $res = wp_remote_get($url,array('timeout'=>20,'headers'=>array('User-Agent'=>'UA-Book-Encyclopedia/1.1 (+https://bookmarket.pp.ua/)')));
+        if (is_wp_error($res) || 200 !== (int)wp_remote_retrieve_response_code($res)) { return array(); }
+        $data = json_decode(wp_remote_retrieve_body($res),true);
+        $wikitext = $data['parse']['wikitext']['*'] ?? '';
+        if ($wikitext === '') { return array(); }
+        preg_match_all('/^(={2,6})\s*(.*?)\s*\1\s*$/mu',$wikitext,$matches,PREG_OFFSET_CAPTURE);
+        if (empty($matches[0])) { return array(); }
+        $result = array();
+        for ($i=0;$i<count($matches[0]);$i++) {
+            $heading = self::normalize($matches[2][$i][0]);
+            $begin = $matches[0][$i][1] + strlen($matches[0][$i][0]);
+            $finish = isset($matches[0][$i+1]) ? $matches[0][$i+1][1] : strlen($wikitext);
+            $body = trim(substr($wikitext,$begin,$finish-$begin));
+            if ($body === '') { continue; }
+            $field = '';
+            if (preg_match('/історія створення|передумови|історія написання|публікація|історія видання/u',$heading)) { $field='background'; }
+            elseif (preg_match('/сюжет|зміст|переказ/u',$heading)) { $field='plot'; }
+            elseif (preg_match('/персонаж|дійові особи|герої/u',$heading)) { $field='characters'; }
+            elseif (preg_match('/основні події|події твору|хронологія/u',$heading)) { $field='events'; }
+            elseif (preg_match('/фінал|кінцівка|розв’язка|розвязка/u',$heading)) { $field='ending'; }
+            if ($field === '' || !empty($result[$field])) { continue; }
+            $body = preg_replace('/<ref\b[^>]*>.*?<\/ref>/isu',' ',$body);
+            $body = preg_replace('/<ref\b[^\/]*\/\s*>/isu',' ',$body);
+            $body = preg_replace('/\{\{[^{}]*\}\}/u',' ',$body);
+            $body = preg_replace('/\[\[([^\]|]+)\|([^\]]+)\]\]/u','$2',$body);
+            $body = preg_replace('/\[\[([^\]]+)\]\]/u','$1',$body);
+            $body = preg_replace('/\'{2,5}/u','',$body);
+            $body = preg_replace('/^\s*[*#;:].*$/mu','',$body);
+            $body = trim(preg_replace('/[ \t]+\n/u',"\n",wp_strip_all_tags($body)));
+            if (strlen($body) >= 120) {
+                $result[$field] = sanitize_textarea_field($body);
+            }
+        }
+        return $result;
     }
 
     /** Process a small batch so shared hosting never times out on the whole catalogue. */
@@ -466,10 +550,33 @@ final class UABE_Core {
                 $out[] = array('source'=>'Open Library','title'=>$item['title'] ?? '', 'authors'=>$item['author_name'] ?? array(), 'first_publish_year'=>$item['first_publish_year'] ?? '', 'key'=>$item['key'] ?? '');
             }
         }
-        $wiki = wp_remote_get('https://uk.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='.rawurlencode($title.' '.$author).'&gsrlimit=3&prop=extracts|info&exintro=1&explaintext=1&inprop=url&format=json',array('timeout'=>20,'headers'=>array('User-Agent'=>'UA-Book-Encyclopedia/1.1 (+https://bookmarket.pp.ua/)')));
+        $wiki = wp_remote_get('https://uk.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='.rawurlencode('"'.$title.'" '.$author).'&gsrlimit=5&prop=extracts|info&exchars=5000&explaintext=1&inprop=url&format=json',array('timeout'=>20,'headers'=>array('User-Agent'=>'UA-Book-Encyclopedia/1.1 (+https://bookmarket.pp.ua/)')));
         if (!is_wp_error($wiki) && 200 === (int)wp_remote_retrieve_response_code($wiki)) {
             $d = json_decode(wp_remote_retrieve_body($wiki),true);
-            foreach ((array)($d['query']['pages'] ?? array()) as $item) { $extract = $item['extract'] ?? ''; $out[] = array('source'=>'Українська Вікіпедія','title'=>$item['title'] ?? '', 'extract'=>function_exists('mb_substr') ? mb_substr($extract,0,5000,'UTF-8') : substr($extract,0,5000),'url'=>$item['fullurl'] ?? ''); }
+            foreach ((array)($d['query']['pages'] ?? array()) as $item) {
+                $out[] = array('source'=>'Українська Вікіпедія','title'=>$item['title'] ?? '', 'extract'=>$item['extract'] ?? '', 'url'=>$item['fullurl'] ?? '');
+            }
+        }
+        $quote_search = wp_remote_get('https://uk.wikiquote.org/w/api.php?action=query&generator=search&gsrsearch='.rawurlencode('"'.$title.'"').'&gsrlimit=3&prop=extracts|info&exchars=12000&explaintext=1&inprop=url&format=json',array('timeout'=>20,'headers'=>array('User-Agent'=>'UA-Book-Encyclopedia/1.1 (+https://bookmarket.pp.ua/)')));
+        if (!is_wp_error($quote_search) && 200 === (int)wp_remote_retrieve_response_code($quote_search)) {
+            $d = json_decode(wp_remote_retrieve_body($quote_search),true);
+            foreach ((array)($d['query']['pages'] ?? array()) as $item) {
+                $extract = $item['extract'] ?? '';
+                $quotes = array();
+                $lines = preg_split('/\r\n|\r|\n/u',$extract);
+                foreach ($lines as $index=>$line) {
+                    if (preg_match('/[«“"]([^»”"]{25,500})[»”"]/u',$line,$m)) {
+                        $attribution = '';
+                        if (!empty($lines[$index+1]) && preg_match('/автор|розділ|частина|сторінка|джерело|—|–/iu',$lines[$index+1])) {
+                            $attribution = sanitize_text_field(trim($lines[$index+1]));
+                        }
+                        $quotes[] = array('text'=>sanitize_text_field($m[1]),'context'=>trim('Вікіцитати: '.($item['title'] ?? 'Книга').($attribution ? ' — '.$attribution : '')));
+                    }
+                }
+                if ($quotes) {
+                    $out[] = array('source'=>'Українські Вікіцитати','title'=>$item['title'] ?? '', 'quotes'=>$quotes,'url'=>$item['fullurl'] ?? '');
+                }
+            }
         }
         return $out;
     }
