@@ -362,7 +362,7 @@ final class UABE_Core {
     }
 
     private static function has_generated_content($id) {
-        return (bool)(get_post_meta($id,'_uabe_about',true) && get_post_meta($id,'_uabe_synopsis',true) && get_post_meta($id,'_uabe_generated_at',true));
+        return (bool) get_post_meta($id,'_uabe_generated_at',true);
     }
 
     private static function can_generate() {
@@ -394,7 +394,7 @@ final class UABE_Core {
                 $extract = trim(wp_strip_all_tags($source['extract']));
                 if (strlen($extract) > 120) { $descriptions[] = $extract; }
             }
-            if (!empty($source['authors']) && is_array($source['authors']) && !$author) { $bibliography[] = 'Автор: ' . implode(', ', array_map('sanitize_text_field',$source['authors'])); }
+            if (!empty($source['authors']) && is_array($source['authors']) && !$author) { $author = sanitize_text_field($source['authors'][0]); update_post_meta($id,'_uabe_author',$author); update_post_meta($id,'_uabe_author_key',self::normalize($author)); $bibliography[] = 'Автор: ' . implode(', ', array_map('sanitize_text_field',$source['authors'])); }
             if (!empty($source['publishedDate'])) { $bibliography[] = 'Рік видання: ' . sanitize_text_field($source['publishedDate']); }
             if (!empty($source['first_publish_year'])) { $bibliography[] = 'Перше видання: ' . absint($source['first_publish_year']); }
             if (!empty($source['publisher'])) { $bibliography[] = 'Видавець: ' . sanitize_text_field($source['publisher']); }
@@ -658,7 +658,7 @@ final class UABE_Core {
         }
         echo '<p><label><strong>Крилаті фрази (одна на рядок; після вертикальної риски — контекст)</strong><br><textarea name="uabe_phrases" rows="6" class="widefat">'.esc_textarea(implode("\n",$lines)).'</textarea></label></p>';
         $status = get_post_meta($post->ID,'_uabe_generation_status',true);
-        if ($status) { echo '<p><strong>Статус AI:</strong> '.esc_html($status).'</p>'; }
+        if ($status) { echo '<p><strong>Статус наповнення:</strong> '.esc_html($status).'</p>'; }
         echo '<p><a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate&book_id='.$post->ID),'uabe_generate_'.$post->ID)).'">Оновити відомості з безкоштовних джерел</a></p>';
         echo '<p class="description">Обкладинка задається стандартним блоком «Зображення запису». Усі поля можна відредагувати вручну.</p>';
     }
