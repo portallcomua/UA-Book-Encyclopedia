@@ -362,7 +362,7 @@ final class UABE_Core {
     }
 
     private static function has_generated_content($id) {
-        return (bool)(get_post_meta($id,'_uabe_about',true) && get_post_meta($id,'_uabe_synopsis',true) && get_post_meta($id,'_uabe_background',true) && get_post_meta($id,'_uabe_plot',true) && get_post_meta($id,'_uabe_characters',true) && get_post_meta($id,'_uabe_events',true) && get_post_meta($id,'_uabe_generated_at',true));
+        return (bool)(get_post_meta($id,'_uabe_about',true) && get_post_meta($id,'_uabe_synopsis',true) && get_post_meta($id,'_uabe_generated_at',true));
     }
 
     private static function can_generate() {
