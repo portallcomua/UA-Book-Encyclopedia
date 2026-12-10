@@ -22,7 +22,6 @@ final class UABE_Core {
         add_action('admin_post_uabe_generate', array(__CLASS__, 'admin_generate'));
         add_action('admin_post_uabe_import_films', array(__CLASS__, 'admin_import_films'));
         add_action('admin_post_uabe_generate_all', array(__CLASS__, 'admin_generate_all'));
-        add_action('admin_post_uabe_generate_all', array(__CLASS__, 'admin_generate_all'));
         add_filter('the_content', array(__CLASS__, 'single_content'), 30);
         add_filter('manage_' . self::CPT . '_posts_columns', array(__CLASS__, 'columns'));
         add_action('manage_' . self::CPT . '_posts_custom_column', array(__CLASS__, 'column_content'), 10, 2);
@@ -160,7 +159,6 @@ final class UABE_Core {
                 array('key'=>'_uabe_author','value'=>$search,'compare'=>'LIKE'),
                 array('key'=>'_uabe_title_key','value'=>self::normalize($search),'compare'=>'LIKE')
             );
-            $args['s'] = $search;
         }
         $q = new WP_Query($args);
         wp_enqueue_style('uabe-public');
@@ -363,7 +361,7 @@ final class UABE_Core {
     }
 
     private static function has_generated_content($id) {
-        return (bool)(get_post_meta($id,'_uabe_synopsis',true) && get_post_meta($id,'_uabe_generated_at',true));
+        return (bool)(get_post_meta($id,'_uabe_about',true) && get_post_meta($id,'_uabe_synopsis',true) && get_post_meta($id,'_uabe_background',true) && get_post_meta($id,'_uabe_plot',true) && get_post_meta($id,'_uabe_characters',true) && get_post_meta($id,'_uabe_events',true) && get_post_meta($id,'_uabe_generated_at',true));
     }
 
     private static function can_generate() {
