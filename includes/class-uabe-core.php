@@ -303,9 +303,13 @@ final class UABE_Core {
                 $ids = get_post_meta($book_id,'_uabe_listing_ids',true);
                 if (!is_array($ids)) { $ids = array(); }
                 if (!in_array((int)$listing_id,$ids,true)) { $ids[] = (int)$listing_id; update_post_meta($book_id,'_uabe_listing_ids',$ids); $linked++; }
-                if (!has_post_thumbnail($book_id)) {
-                    $thumb = get_post_thumbnail_id($listing_id);
-                    if ($thumb) { set_post_thumbnail($book_id,$thumb); }
+                $thumb = get_post_thumbnail_id($listing_id);
+                $listing_date = get_post_field('post_date_gmt',$listing_id);
+                if (!$listing_date || $listing_date === '0000-00-00 00:00:00') { $listing_date = get_post_field('post_date',$listing_id); }
+                $cover_date = get_post_meta($book_id,'_uabe_cover_listing_date',true);
+                if ($thumb && (!$cover_date || strcmp((string)$listing_date,(string)$cover_date) > 0)) {
+                    set_post_thumbnail($book_id,$thumb);
+                    update_post_meta($book_id,'_uabe_cover_listing_date',$listing_date);
                 }
                 update_post_meta($listing_id,'_uabe_book_id',$book_id);
                 $processed++;
@@ -774,7 +778,7 @@ final class UABE_Core {
 
     public static function render_listing_metabox($post) {
         $selected = absint(get_post_meta($post->ID,'_uabe_book_id',true));
-        $books = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>200,'orderby'=>'title','order'=>'ASC'));
+        $books = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'orderby'=>'title','order'=>'ASC'));
         wp_nonce_field('uabe_listing_book','uabe_listing_book_nonce');
         echo '<p><label for="uabe_book_id">Канонічна сторінка книги</label></p><select name="uabe_book_id" id="uabe_book_id" class="widefat"><option value="0">Автоматичне визначення</option>';
         foreach ($books as $book) {
