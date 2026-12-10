@@ -4,7 +4,7 @@ Tags: books, encyclopedia, hivepress, bookmarket, quotes
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -35,3 +35,7 @@ Shortcodes:
 
 == Copyright ==
 Сторінки формуються як оригінальні короткі описи та перекази. Плагін не завантажує повні тексти книг. Точні цитати зберігаються лише за наявності підтвердженого джерела; перевіряйте права на цитування перед публікацією.
+
+== Screenshots ==
+1. Каталог книг: одна картка на книгу незалежно від кількості оголошень продавців.
+2. Крилаті фрази: книги розгортаються в акордеон із фразами та посиланнями на оголошення.
