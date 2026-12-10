@@ -374,6 +374,9 @@ final class UABE_Core {
     }
 
     private static function has_generated_content($id) {
+        if (get_post_meta($id,'_uabe_generation_status',true) === 'complete') { return true; }
+        $s = self::settings();
+        if (!empty($s['ai_enabled']) && !empty($s['ai_api_key'])) { return false; }
         return (bool) get_post_meta($id,'_uabe_generated_at',true);
     }
 
@@ -497,7 +500,7 @@ final class UABE_Core {
         $source_notes = array();
         foreach ((array)$sources as $source) {
             $line = trim(($source['source'] ?? '').' — '.($source['title'] ?? '').': '.($source['description'] ?? $source['extract'] ?? ''));
-            if ($line !== '') { $source_notes[] = mb_substr(wp_strip_all_tags($line),0,1800); }
+            if ($line !== '') { $source_notes[] = (function_exists('mb_substr') ? mb_substr(wp_strip_all_tags($line),0,1800) : substr(wp_strip_all_tags($line),0,1800)); }
         }
         $system = 'Ти — редактор української книжкової енциклопедії. Створи точний, оригінально сформульований довідковий матеріал українською мовою. Не вигадуй факти, цитати, персонажів або події. Якщо впевнених відомостей немає, поверни порожній рядок для відповідного поля. Не відтворюй текст книги та не створюй надмірно детальний переказ, який замінює читання оригіналу. Переказ має бути змістовним оглядом ключових сюжетних ліній і розв’язки своїми словами. Поверни ЛИШЕ валідний JSON object із ключами about, synopsis, background, plot, characters, events, ending. Значення кожного ключа — звичайний текст українською, без HTML та Markdown.';
         $user = "Книга: {$title}\nАвтор: {$author}\n\nДоступні бібліографічні/довідкові дані (можуть бути неповними; не сприймай їх як підтвердження непов'язаних фактів):\n".implode("\n\n",array_slice($source_notes,0,8))."\n\nПідготуй сім окремих розділів енциклопедичної сторінки. about: відомості про твір, жанр і місце в творчості автора; synopsis: коротка анотація; background: передумови, історія створення та контекст; plot: зв'язний огляд сюжету; characters: головні персонажі й ролі; events: ключові події; ending: пояснення фіналу зі спойлерами. Не повторюй одне й те саме між розділами. Не вигадуй точних дат, біографічних деталей чи авторських цитат.";
@@ -542,7 +545,7 @@ final class UABE_Core {
         if (!current_user_can('manage_options')) { wp_die('Forbidden'); }
         check_admin_referer('uabe_test_ai');
         $s = self::settings();
-        $result = self::ai_generate_sections('Тестова книга','Тестовий автор',array());
+        $result = self::ai_generate_sections('Кобзар','Тарас Шевченко',array());
         $status = is_wp_error($result) ? '0' : '1';
         $message = is_wp_error($result) ? $result->get_error_message() : 'Підключення успішне. Модель повернула структуровані розділи.';
         update_option('uabe_ai_test_result',array('status'=>$status,'message'=>$message,'time'=>time()),false);
