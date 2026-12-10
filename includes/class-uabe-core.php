@@ -22,6 +22,7 @@ final class UABE_Core {
         add_action('admin_post_uabe_generate', array(__CLASS__, 'admin_generate'));
         add_action('admin_post_uabe_import_films', array(__CLASS__, 'admin_import_films'));
         add_action('admin_post_uabe_generate_all', array(__CLASS__, 'admin_generate_all'));
+        add_action('admin_post_uabe_test_ai', array(__CLASS__, 'admin_test_ai'));
         add_filter('the_content', array(__CLASS__, 'single_content'), 30);
         add_filter('manage_' . self::CPT . '_posts_columns', array(__CLASS__, 'columns'));
         add_action('manage_' . self::CPT . '_posts_custom_column', array(__CLASS__, 'column_content'), 10, 2);
@@ -47,6 +48,13 @@ final class UABE_Core {
             'phrases_page_id' => 0,
             'last_sync' => 0,
             'last_error' => '',
+            'ai_enabled' => 0,
+            'ai_endpoint' => 'https://api.openai.com/v1/chat/completions',
+            'ai_model' => 'gpt-4.1-mini',
+            'ai_api_key' => '',
+            'ai_temperature' => 0.4,
+            'ai_max_tokens' => 7000,
+            'ai_timeout' => 120,
         );
     }
 
@@ -381,7 +389,17 @@ final class UABE_Core {
         $title = get_the_title($id);
         $author = get_post_meta($id,'_uabe_author',true);
         $sources = self::research_sources($title,$author);
-        if (!$sources) {
+        $ai_fields = array();
+        if (!empty(self::settings()['ai_enabled']) && !empty(self::settings()['ai_api_key'])) {
+            $ai_result = self::ai_generate_sections($title,$author,$sources);
+            if (is_wp_error($ai_result)) {
+                update_post_meta($id,'_uabe_ai_error',$ai_result->get_error_message());
+            } else {
+                $ai_fields = $ai_result;
+                delete_post_meta($id,'_uabe_ai_error');
+            }
+        }
+        if (!$sources && !$ai_fields) {
             update_post_meta($id,'_uabe_generation_status','no_sources');
             return new WP_Error('uabe_no_sources','У безкоштовних каталогах не знайдено підтверджених відомостей про цю книгу.');
         }
@@ -435,13 +453,13 @@ final class UABE_Core {
 
         $descriptions = array_values(array_unique($descriptions));
         $fields = array(
-            'about' => $bibliography ? sanitize_textarea_field(implode("\n",array_unique($bibliography))) : '',
-            'synopsis' => !empty($descriptions[0]) ? sanitize_textarea_field($descriptions[0]) : '',
-            'background' => $sections['background'] ?? '',
-            'plot' => $sections['plot'] ?? '',
-            'characters' => $sections['characters'] ?? '',
-            'events' => $sections['events'] ?? '',
-            'ending' => $sections['ending'] ?? ''
+            'about' => $ai_fields['about'] ?? ($bibliography ? sanitize_textarea_field(implode("\n",array_unique($bibliography))) : ''),
+            'synopsis' => $ai_fields['synopsis'] ?? (!empty($descriptions[0]) ? sanitize_textarea_field($descriptions[0]) : ''),
+            'background' => $ai_fields['background'] ?? ($sections['background'] ?? ''),
+            'plot' => $ai_fields['plot'] ?? ($sections['plot'] ?? ''),
+            'characters' => $ai_fields['characters'] ?? ($sections['characters'] ?? ''),
+            'events' => $ai_fields['events'] ?? ($sections['events'] ?? ''),
+            'ending' => $ai_fields['ending'] ?? ($sections['ending'] ?? '')
         );
         foreach ($fields as $field=>$value) {
             if ($value !== '' && !get_post_meta($id,'_uabe_'.$field,true)) {
@@ -466,6 +484,69 @@ final class UABE_Core {
         }
         update_post_meta($id,'_uabe_generation_status','needs_editorial_content');
         return new WP_Error('uabe_no_description','Знайдено джерела, але вони не містять достатніх підтверджених відомостей. Заповни відсутні розділи вручну.');
+    }
+
+    /** Generate original encyclopedia sections through an OpenAI-compatible paid API. */
+    private static function ai_generate_sections($title,$author,$sources=array()) {
+        $s = self::settings();
+        $endpoint = esc_url_raw(trim($s['ai_endpoint']));
+        $key = trim((string)$s['ai_api_key']);
+        $model = sanitize_text_field($s['ai_model']);
+        if (!$key || !$endpoint || !$model) { return new WP_Error('uabe_ai_config','Заповни URL API, модель і ключ.'); }
+        if (wp_parse_url($endpoint,PHP_URL_SCHEME) !== 'https') { return new WP_Error('uabe_ai_https','Для API дозволено лише HTTPS endpoint.'); }
+        $source_notes = array();
+        foreach ((array)$sources as $source) {
+            $line = trim(($source['source'] ?? '').' — '.($source['title'] ?? '').': '.($source['description'] ?? $source['extract'] ?? ''));
+            if ($line !== '') { $source_notes[] = mb_substr(wp_strip_all_tags($line),0,1800); }
+        }
+        $system = 'Ти — редактор української книжкової енциклопедії. Створи точний, оригінально сформульований довідковий матеріал українською мовою. Не вигадуй факти, цитати, персонажів або події. Якщо впевнених відомостей немає, поверни порожній рядок для відповідного поля. Не відтворюй текст книги та не створюй надмірно детальний переказ, який замінює читання оригіналу. Переказ має бути змістовним оглядом ключових сюжетних ліній і розв’язки своїми словами. Поверни ЛИШЕ валідний JSON object із ключами about, synopsis, background, plot, characters, events, ending. Значення кожного ключа — звичайний текст українською, без HTML та Markdown.';
+        $user = "Книга: {$title}\nАвтор: {$author}\n\nДоступні бібліографічні/довідкові дані (можуть бути неповними; не сприймай їх як підтвердження непов'язаних фактів):\n".implode("\n\n",array_slice($source_notes,0,8))."\n\nПідготуй сім окремих розділів енциклопедичної сторінки. about: відомості про твір, жанр і місце в творчості автора; synopsis: коротка анотація; background: передумови, історія створення та контекст; plot: зв'язний огляд сюжету; characters: головні персонажі й ролі; events: ключові події; ending: пояснення фіналу зі спойлерами. Не повторюй одне й те саме між розділами. Не вигадуй точних дат, біографічних деталей чи авторських цитат.";
+        $body = array(
+            'model'=>$model,
+            'messages'=>array(array('role'=>'system','content'=>$system),array('role'=>'user','content'=>$user)),
+            'temperature'=>max(0,min(1,(float)$s['ai_temperature'])),
+            'max_tokens'=>max(1200,min(12000,absint($s['ai_max_tokens']))),
+            'response_format'=>array('type'=>'json_object')
+        );
+        $timeout = max(20,min(180,absint($s['ai_timeout'])));
+        $args = array('timeout'=>$timeout,'redirection'=>0,'headers'=>array('Authorization'=>'Bearer '.$key,'Content-Type'=>'application/json','Accept'=>'application/json'),'body'=>wp_json_encode($body),'data_format'=>'body');
+        $response = wp_remote_post($endpoint,$args);
+        if (is_wp_error($response)) { return new WP_Error('uabe_ai_http',$response->get_error_message()); }
+        $code = (int)wp_remote_retrieve_response_code($response);
+        $data = json_decode(wp_remote_retrieve_body($response),true);
+        if ($code < 200 || $code >= 300) {
+            $message = $data['error']['message'] ?? ('HTTP '.$code);
+            return new WP_Error('uabe_ai_api','Помилка AI API: '.sanitize_text_field($message));
+        }
+        $content = $data['choices'][0]['message']['content'] ?? '';
+        if (is_array($content)) {
+            $parts = array();
+            foreach ($content as $part) { if (is_array($part) && isset($part['text'])) { $parts[]=$part['text']; } }
+            $content = implode("\n",$parts);
+        }
+        $content = trim((string)$content);
+        $content = preg_replace('/^\x60{3}(?:json)?\s*|\s*\x60{3}$/i','',$content);
+        $decoded = json_decode($content,true);
+        if (!is_array($decoded)) { return new WP_Error('uabe_ai_json','AI API повернув невалідний JSON. Перевір сумісність моделі з JSON-відповідями.'); }
+        $result = array();
+        foreach (array('about','synopsis','background','plot','characters','events','ending') as $field) {
+            $value = isset($decoded[$field]) && is_scalar($decoded[$field]) ? trim((string)$decoded[$field]) : '';
+            if ($value !== '') { $result[$field] = sanitize_textarea_field($value); }
+        }
+        if (!$result) { return new WP_Error('uabe_ai_empty','AI API не повернув жодного заповненого розділу.'); }
+        return $result;
+    }
+
+    /** Verify API credentials without generating or saving book content. */
+    public static function admin_test_ai() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden'); }
+        check_admin_referer('uabe_test_ai');
+        $s = self::settings();
+        $result = self::ai_generate_sections('Тестова книга','Тестовий автор',array());
+        $status = is_wp_error($result) ? '0' : '1';
+        $message = is_wp_error($result) ? $result->get_error_message() : 'Підключення успішне. Модель повернула структуровані розділи.';
+        update_option('uabe_ai_test_result',array('status'=>$status,'message'=>$message,'time'=>time()),false);
+        wp_safe_redirect(add_query_arg('uabe_ai_test',$status,admin_url('edit.php?post_type='.self::CPT.'&page=uabe-settings'))); exit;
     }
 
     /** Extract article sections only when an actual matching Wikipedia article exists. */
@@ -672,6 +753,15 @@ final class UABE_Core {
         $out['auto_sync'] = !empty($input['auto_sync']) ? 1 : 0;
         $out['auto_generate'] = !empty($input['auto_generate']) ? 1 : 0;
         $out['grid_preset_id'] = absint($input['grid_preset_id'] ?? 0);
+        $out['ai_enabled'] = !empty($input['ai_enabled']) ? 1 : 0;
+        $endpoint = esc_url_raw(trim($input['ai_endpoint'] ?? $old['ai_endpoint']));
+        $out['ai_endpoint'] = (wp_parse_url($endpoint,PHP_URL_SCHEME) === 'https') ? $endpoint : $old['ai_endpoint'];
+        $out['ai_model'] = sanitize_text_field($input['ai_model'] ?? $old['ai_model']);
+        $new_key = trim((string)($input['ai_api_key'] ?? ''));
+        $out['ai_api_key'] = $new_key !== '' ? sanitize_text_field($new_key) : $old['ai_api_key'];
+        $out['ai_temperature'] = max(0,min(1,(float)($input['ai_temperature'] ?? $old['ai_temperature'])));
+        $out['ai_max_tokens'] = max(1200,min(12000,absint($input['ai_max_tokens'] ?? $old['ai_max_tokens'])));
+        $out['ai_timeout'] = max(20,min(180,absint($input['ai_timeout'] ?? $old['ai_timeout'])));
         return $out;
     }
 
@@ -688,12 +778,25 @@ final class UABE_Core {
         echo '<form method="post" action="options.php">'; settings_fields('uabe_settings_group');
         echo '<table class="form-table"><tr><th>Тип запису оголошень</th><td><input name="'.esc_attr(self::OPTION).'[listing_post_type]" value="'.esc_attr($s['listing_post_type']).'"><p class="description">Для HivePress зазвичай hp_listing.</p></td></tr>';
         echo '<tr><th>Meta key автора</th><td><input name="'.esc_attr(self::OPTION).'[author_meta_key]" value="'.esc_attr($s['author_meta_key']).'" placeholder="автоматичне визначення"></td></tr>';
-        echo '<tr><th>Автоматичне наповнення</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_generate]" value="1" '.checked($s['auto_generate'],1,false).'> Імпортувати описи та бібліографічні дані з безкоштовних відкритих джерел</label><p class="description">Не потрібні API-ключі, платні сервіси або PRO-ліцензія. Сюжет, персонажі, події та фінал не вигадуються.</p></td></tr>';
+        echo '<tr><th colspan="2"><h2>AI API — повне автоматичне наповнення</h2></th></tr>';
+        echo '<tr><th>Увімкнути AI</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[ai_enabled]" value="1" '.checked($s['ai_enabled'],1,false).'> Генерувати всі розділи енциклопедії через AI API</label></td></tr>';
+        echo '<tr><th>API endpoint</th><td><input class="regular-text" type="url" name="'.esc_attr(self::OPTION).'[ai_endpoint]" value="'.esc_attr($s['ai_endpoint']).'"><p class="description">OpenAI-compatible Chat Completions endpoint. За замовчуванням OpenAI: https://api.openai.com/v1/chat/completions. Підтримуються також сумісні провайдери з власним URL.</p></td></tr>';
+        echo '<tr><th>Модель</th><td><input class="regular-text" name="'.esc_attr(self::OPTION).'[ai_model]" value="'.esc_attr($s['ai_model']).'" placeholder="gpt-4.1-mini"></td></tr>';
+        echo '<tr><th>API key</th><td><input class="regular-text" type="password" autocomplete="new-password" name="'.esc_attr(self::OPTION).'[ai_api_key]" value="" placeholder="'.(!empty($s['ai_api_key'])?'Ключ збережено — залиш порожнім, щоб не змінювати':'Встав API key').'"><p class="description">Ключ зберігається в налаштуваннях WordPress і не виводиться назад у форму. Не вставляй сюди ключі з обмеженнями, несумісними з Chat Completions.</p></td></tr>';
+        echo '<tr><th>Температура / max tokens</th><td><input type="number" step="0.1" min="0" max="1" name="'.esc_attr(self::OPTION).'[ai_temperature]" value="'.esc_attr($s['ai_temperature']).'" style="width:80px"> <input type="number" min="1200" max="12000" name="'.esc_attr(self::OPTION).'[ai_max_tokens]" value="'.absint($s['ai_max_tokens']).'" style="width:100px"></td></tr>';
+        echo '<tr><th>Тайм-аут API</th><td><input type="number" min="20" max="180" name="'.esc_attr(self::OPTION).'[ai_timeout]" value="'.absint($s['ai_timeout']).'"> секунд</td></tr>';
+        echo '<tr><th>Автоматичне наповнення</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_generate]" value="1" '.checked($s['auto_generate'],1,false).'> Автоматично наповнювати книги з доступних джерел та AI API (якщо налаштований)</label><p class="description">Без API працює імпорт доступних відкритих даних. Для повного наповнення увімкни AI API вище; ключ можна додати пізніше.</p></td></tr>';
         echo '<tr><th>Автосинхронізація</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_sync]" value="1" '.checked($s['auto_sync'],1,false).'> Перевіряти оголошення двічі на добу</label></td></tr>';
         echo '<tr><th>ID сітки UA Category Posts Grid</th><td><input type="number" min="0" name="'.esc_attr(self::OPTION).'[grid_preset_id]" value="'.absint($s['grid_preset_id']).'"><p class="description">Необов’язково. Вкажи ID готового пресета сітки для виводу каталогу.</p></td></tr></table>';
         submit_button('Зберегти налаштування'); echo '</form>';
+        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'" style="margin-top:12px">';
+        echo '<input type="hidden" name="action" value="uabe_test_ai">';
+        wp_nonce_field('uabe_test_ai');
+        echo '<button class="button" type="submit" '.(empty($s['ai_api_key'])?'disabled':'').'>Перевірити API-з’єднання та генерацію</button></form>';
+        $test = get_option('uabe_ai_test_result',array());
+        if ($test) { echo '<p><strong>Останній тест API:</strong> '.(!empty($test['status'])?'Успішно':'Помилка').' — '.esc_html($test['message']??'').'</p>'; }
         echo '<hr><h2>Синхронізація та імпорт</h2>';
-        echo '<p>Автоматичне наповнення з відкритих джерел: повністю заповнено '.absint($done_books).' / '.absint($total_books).'; частково заповнено '.absint($partial_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. Платні API та ключі не використовуються. Часткові записи не позначаються як повністю готові.</p>';
+        echo '<p>Автоматичне наповнення з відкритих джерел: повністю заповнено '.absint($done_books).' / '.absint($total_books).'; частково заповнено '.absint($partial_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. AI API: '.(!empty($s['ai_enabled']) && !empty($s['ai_api_key'])?'увімкнено':'не налаштовано').'. Часткові записи не позначаються як повністю готові.</p>';
         echo '<p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
         if ($result) { echo '<p>Перевірено оголошень: '.absint($result['processed']??0).'; нових книг: '.absint($result['created']??0).'; прив’язано оголошень: '.absint($result['linked']??0).'.</p>'; }
         if ($film_result) { echo '<p>Останній імпорт екранізацій з /films/: додано '.absint($film_result['count']??0).'. '.(!empty($film_result['error'])?'Помилка: '.esc_html($film_result['error']):'').'</p>'; }
