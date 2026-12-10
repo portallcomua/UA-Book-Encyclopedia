@@ -548,7 +548,8 @@ final class UABE_Core {
         $result = self::ai_generate_sections('Кобзар','Тарас Шевченко',array());
         $status = is_wp_error($result) ? '0' : '1';
         $message = is_wp_error($result) ? $result->get_error_message() : 'Підключення успішне. Модель повернула структуровані розділи.';
-        update_option('uabe_ai_test_result',array('status'=>$status,'message'=>$message,'time'=>time()),false);
+        $preview = is_wp_error($result) ? array() : $result;
+        update_option('uabe_ai_test_result',array('status'=>$status,'message'=>$message,'preview'=>$preview,'time'=>time()),false);
         wp_safe_redirect(add_query_arg('uabe_ai_test',$status,admin_url('edit.php?post_type='.self::CPT.'&page=uabe-settings'))); exit;
     }
 
@@ -797,7 +798,18 @@ final class UABE_Core {
         wp_nonce_field('uabe_test_ai');
         echo '<button class="button" type="submit" '.(empty($s['ai_api_key'])?'disabled':'').'>Перевірити API-з’єднання та генерацію</button></form>';
         $test = get_option('uabe_ai_test_result',array());
-        if ($test) { echo '<p><strong>Останній тест API:</strong> '.(!empty($test['status'])?'Успішно':'Помилка').' — '.esc_html($test['message']??'').'</p>'; }
+        if ($test) {
+            echo '<div class="notice '.(!empty($test['status'])?'notice-success':'notice-error').' inline"><p><strong>Останній тест API:</strong> '.(!empty($test['status'])?'Успішно':'Помилка').' — '.esc_html($test['message']??'').'</p></div>';
+            if (!empty($test['preview']) && is_array($test['preview'])) {
+                echo '<details style="margin:12px 0;padding:12px;border:1px solid #ccd0d4;background:#fff"><summary><strong>Переглянути тестовий результат (Кобзар — Тарас Шевченко)</strong></summary>';
+                $preview_labels = array('about'=>'Про книгу','synopsis'=>'Короткий опис','background'=>'Передумови та контекст','plot'=>'Переказ сюжету','characters'=>'Головні персонажі','events'=>'Основні події','ending'=>'Фінал зі спойлерами');
+                foreach ($preview_labels as $field=>$label) {
+                    echo '<h3>'.esc_html($label).'</h3>';
+                    echo !empty($test['preview'][$field]) ? '<p style="max-width:900px;white-space:pre-wrap">'.esc_html($test['preview'][$field]).'</p>' : '<p><em>Модель не повернула цей розділ.</em></p>';
+                }
+                echo '</details>';
+            }
+        }
         echo '<hr><h2>Синхронізація та імпорт</h2>';
         echo '<p>Автоматичне наповнення з відкритих джерел: повністю заповнено '.absint($done_books).' / '.absint($total_books).'; частково заповнено '.absint($partial_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. AI API: '.(!empty($s['ai_enabled']) && !empty($s['ai_api_key'])?'увімкнено':'не налаштовано').'. Часткові записи не позначаються як повністю готові.</p>';
         echo '<p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
