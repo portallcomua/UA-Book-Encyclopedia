@@ -223,6 +223,7 @@ final class UABE_Core {
         $films = get_post_meta($id,'_uabe_films',true);
         $sources = get_post_meta($id,'_uabe_sources',true);
         $html = '<div class="uabe-detail">';
+        if ($content !== '') { $html .= '<div class="uabe-original-content">' . $content . '</div>'; }
         if ($author) { $html .= '<p class="uabe-author">Автор: ' . esc_html($author) . '</p>'; }
         if (has_post_thumbnail($id)) { $html .= '<div class="uabe-detail-cover">' . get_the_post_thumbnail($id,'large') . '</div>'; }
         if ($about) { $html .= '<section class="uabe-section"><h2>Про книгу</h2><div>' . wp_kses_post(wpautop($about)) . '</div></section>'; }
@@ -564,6 +565,10 @@ final class UABE_Core {
     public static function settings_page() {
         if (!current_user_can('manage_options')) { return; }
         $s = self::settings(); $result = get_option('uabe_last_sync_result',array());
+        $total_books = (int)(wp_count_posts(self::CPT)->publish ?? 0);
+        $done_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'complete')));
+        $queued_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'queued')));
+        $failed_books = count(get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_key'=>'_uabe_generation_status','meta_value'=>'error')));
         echo '<div class="wrap"><h1>UA Book Encyclopedia</h1>';
         echo '<p>Каталог книг і сторінки створюються з оголошень BookMarket. Повторні оголошення об’єднуються за назвою та автором.</p>';
         echo '<form method="post" action="options.php">'; settings_fields('uabe_settings_group');
@@ -577,7 +582,9 @@ final class UABE_Core {
         echo '<tr><th>Автосинхронізація</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_sync]" value="1" '.checked($s['auto_sync'],1,false).'> Перевіряти оголошення двічі на добу</label></td></tr>';
         echo '<tr><th>ID сітки UA Category Posts Grid</th><td><input type="number" min="0" name="'.esc_attr(self::OPTION).'[grid_preset_id]" value="'.absint($s['grid_preset_id']).'"><p class="description">Необов’язково. Вкажи ID готового пресета сітки для виводу каталогу.</p></td></tr></table>';
         submit_button('Зберегти налаштування'); echo '</form>';
-        echo '<hr><h2>Синхронізація та імпорт</h2><p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
+        echo '<hr><h2>Синхронізація та імпорт</h2>';
+        if (UABE_EDITION !== 'wporg') { echo '<p>AI-матеріали: готово '.absint($done_books).' / '.absint($total_books).'; у черзі '.absint($queued_books).'; помилки '.absint($failed_books).'. Для заповнення каталогу потрібні активна PRO-ліцензія та OpenAI API key.</p>'; }
+        echo '<p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
         if ($result) { echo '<p>Перевірено оголошень: '.absint($result['processed']??0).'; нових книг: '.absint($result['created']??0).'; прив’язано оголошень: '.absint($result['linked']??0).'.</p>'; }
         echo '<a class="button button-primary" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_sync'),'uabe_sync')).'">Синхронізувати зараз</a> ';
         echo '<a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'),'uabe_import_films')).'">Імпортувати екранізації з BookMarket</a> '; 
