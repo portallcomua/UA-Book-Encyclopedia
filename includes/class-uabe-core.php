@@ -1,0 +1,497 @@
+<?php
+if (!defined('ABSPATH')) { exit; }
+
+final class UABE_Core {
+    const CPT = 'ua_book_record';
+    const OPTION = 'uabe_settings';
+    const CRON = 'uabe_sync_bookmarket';
+    private static $rendering = false;
+
+    public static function init() {
+        add_action('init', array(__CLASS__, 'register_cpt'));
+        add_action('init', array(__CLASS__, 'shortcodes'));
+        add_action('init', array(__CLASS__, 'maybe_schedule'));
+        add_action(self::CRON, array(__CLASS__, 'sync_bookmarket'));
+        add_action('admin_menu', array(__CLASS__, 'admin_menu'));
+        add_action('admin_init', array(__CLASS__, 'register_settings'));
+        add_action('admin_post_uabe_sync', array(__CLASS__, 'admin_sync'));
+        add_action('admin_post_uabe_generate', array(__CLASS__, 'admin_generate'));
+        add_action('admin_post_uabe_import_films', array(__CLASS__, 'admin_import_films'));
+        add_filter('the_content', array(__CLASS__, 'single_content'), 30);
+        add_filter('manage_' . self::CPT . '_posts_columns', array(__CLASS__, 'columns'));
+        add_action('manage_' . self::CPT . '_posts_custom_column', array(__CLASS__, 'column_content'), 10, 2);
+        add_action('save_post_' . self::CPT, array(__CLASS__, 'save_book_meta'), 10, 2);
+        add_action('wp_enqueue_scripts', array(__CLASS__, 'assets'));
+        add_filter('uacpg_query_args', array(__CLASS__, 'grid_query_compat'), 10, 3);
+        if (UABE_EDITION !== 'wporg' && class_exists('UABE_PayBox')) { UABE_PayBox::init(); }
+        if (UABE_EDITION !== 'wporg' && class_exists('UABE_Updater')) { UABE_Updater::init(); }
+    }
+
+    public static function defaults() {
+        return array(
+            'bookmarket_url' => 'https://bookmarket.pp.ua/',
+            'films_url' => 'https://bookmarket.pp.ua/films/',
+            'listing_post_type' => 'hp_listing',
+            'author_meta_key' => '',
+            'openai_api_key' => '',
+            'openai_model' => 'gpt-4.1-mini',
+            'auto_sync' => 1,
+            'auto_generate' => 1,
+            'grid_preset_id' => 0,
+            'catalog_page_id' => 0,
+            'phrases_page_id' => 0,
+            'last_sync' => 0,
+            'last_error' => '',
+        );
+    }
+
+    public static function settings() {
+        return wp_parse_args(get_option(self::OPTION, array()), self::defaults());
+    }
+
+    public static function register_cpt() {
+        register_post_type(self::CPT, array(
+            'labels' => array(
+                'name' => 'Книжкова енциклопедія',
+                'singular_name' => 'Книга',
+                'add_new_item' => 'Додати книгу',
+                'edit_item' => 'Редагувати книгу',
+                'all_items' => 'Усі книги',
+            ),
+            'public' => true,
+            'show_in_rest' => true,
+            'has_archive' => 'encyclopedia',
+            'rewrite' => array('slug' => 'encyclopedia', 'with_front' => false),
+            'menu_icon' => 'dashicons-book-alt',
+            'supports' => array('title', 'editor', 'excerpt', 'thumbnail', 'revisions'),
+            'show_in_nav_menus' => true,
+        ));
+    }
+
+    public static function activate() {
+        self::register_cpt();
+        self::create_pages();
+        if (!wp_next_scheduled(self::CRON)) {
+            wp_schedule_event(time() + 300, 'twicedaily', self::CRON);
+        }
+        flush_rewrite_rules();
+    }
+
+    public static function deactivate() {
+        wp_clear_scheduled_hook(self::CRON);
+        flush_rewrite_rules();
+    }
+
+    public static function maybe_schedule() {
+        $s = self::settings();
+        if (!empty($s['auto_sync']) && !wp_next_scheduled(self::CRON)) {
+            wp_schedule_event(time() + 600, 'twicedaily', self::CRON);
+        } elseif (empty($s['auto_sync']) && wp_next_scheduled(self::CRON)) {
+            wp_clear_scheduled_hook(self::CRON);
+        }
+    }
+
+    private static function create_pages() {
+        $s = self::settings();
+        if (empty($s['catalog_page_id']) || !get_post($s['catalog_page_id'])) {
+            $id = wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Книжкова енциклопедія','post_name'=>'encyclopedia','post_content'=>'[ua_book_catalog]'));
+            if (!is_wp_error($id) && $id) { $s['catalog_page_id'] = $id; }
+        }
+        if (empty($s['phrases_page_id']) || !get_post($s['phrases_page_id'])) {
+            $id = wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Крилаті фрази з книг','post_name'=>'winged-phrases','post_content'=>'[ua_winged_phrases]'));
+            if (!is_wp_error($id) && $id) { $s['phrases_page_id'] = $id; }
+        }
+        update_option(self::OPTION, $s, false);
+    }
+
+    public static function shortcodes() {
+        add_shortcode('ua_book_catalog', array(__CLASS__, 'catalog_shortcode'));
+        add_shortcode('ua_winged_phrases', array(__CLASS__, 'phrases_shortcode'));
+        add_shortcode('ua_book_grid', array(__CLASS__, 'catalog_shortcode'));
+    }
+
+    public static function assets() {
+        wp_register_style('uabe-public', UABE_URL . 'assets/css/public.css', array(), UABE_VERSION);
+        wp_register_script('uabe-public', UABE_URL . 'assets/js/public.js', array(), UABE_VERSION, true);
+    }
+
+    public static function catalog_shortcode($atts = array()) {
+        $atts = shortcode_atts(array('view'=>'auto','columns'=>3,'count'=>-1), $atts, 'ua_book_catalog');
+        $s = self::settings();
+        if ($atts['view'] === 'grid' && !empty($s['grid_preset_id']) && shortcode_exists('ua_posts_grid')) {
+            return do_shortcode('[ua_posts_grid id="' . absint($s['grid_preset_id']) . '"]');
+        }
+        $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>max(-1,(int)$atts['count']),'orderby'=>'title','order'=>'ASC','no_found_rows'=>true));
+        wp_enqueue_style('uabe-public');
+        $html = '<div class="uabe-catalog uabe-cols-' . min(5,max(1,absint($atts['columns']))) . '">';
+        while ($q->have_posts()) {
+            $q->the_post();
+            $id = get_the_ID();
+            $cover = get_the_post_thumbnail_url($id, 'medium');
+            $author = get_post_meta($id, '_uabe_author', true);
+            $html .= '<article class="uabe-book-card"><a class="uabe-cover-link" href="' . esc_url(get_permalink($id)) . '">';
+            if ($cover) { $html .= '<img loading="lazy" src="' . esc_url($cover) . '" alt="' . esc_attr(get_the_title()) . '">'; }
+            $html .= '</a><h3><a href="' . esc_url(get_permalink($id)) . '">' . esc_html(get_the_title()) . '</a></h3>';
+            if ($author) { $html .= '<p class="uabe-author">' . esc_html($author) . '</p>'; }
+            $html .= '</article>';
+        }
+        wp_reset_postdata();
+        $html .= '</div>';
+        return $html;
+    }
+
+    public static function phrases_shortcode() {
+        $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>-1,'orderby'=>'title','order'=>'ASC','meta_query'=>array(array('key'=>'_uabe_phrases','compare'=>'EXISTS'))));
+        wp_enqueue_style('uabe-public'); wp_enqueue_script('uabe-public');
+        $html = '<div class="uabe-phrases">';
+        while ($q->have_posts()) {
+            $q->the_post();
+            $id = get_the_ID(); $author = get_post_meta($id,'_uabe_author',true);
+            $phrases = get_post_meta($id,'_uabe_phrases',true);
+            if (!is_array($phrases) || !$phrases) { continue; }
+            $html .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false"><span>' . esc_html(get_the_title()) . ($author ? ' — ' . esc_html($author) : '') . '</span><span aria-hidden="true">＋</span></button><div class="uabe-phrase-panel" hidden>';
+            foreach ($phrases as $phrase) {
+                if (is_array($phrase) && !empty($phrase['text'])) {
+                    $html .= '<blockquote><p>' . esc_html($phrase['text']) . '</p>';
+                    if (!empty($phrase['context'])) { $html .= '<cite>' . esc_html($phrase['context']) . '</cite>'; }
+                    $html .= '</blockquote>';
+                }
+            }
+            $html .= '<p><a href="' . esc_url(get_permalink($id)) . '">Сторінка книги</a></p>' . self::listing_links($id) . '</div></section>';
+        }
+        wp_reset_postdata();
+        $html .= '</div>';
+        return $html;
+    }
+
+    public static function single_content($content) {
+        if (!is_singular(self::CPT) || !in_the_loop() || !is_main_query() || self::$rendering) { return $content; }
+        self::$rendering = true;
+        $id = get_the_ID();
+        $author = get_post_meta($id,'_uabe_author',true);
+        $synopsis = get_post_meta($id,'_uabe_synopsis',true);
+        $plot = get_post_meta($id,'_uabe_plot',true);
+        $phrases = get_post_meta($id,'_uabe_phrases',true);
+        $films = get_post_meta($id,'_uabe_films',true);
+        $html = '<div class="uabe-detail">';
+        if ($author) { $html .= '<p class="uabe-author">Автор: ' . esc_html($author) . '</p>'; }
+        if (has_post_thumbnail($id)) { $html .= '<div class="uabe-detail-cover">' . get_the_post_thumbnail($id,'large') . '</div>'; }
+        $html .= $content;
+        if ($synopsis) { $html .= '<section><h2>Короткий опис</h2><div>' . wp_kses_post(wpautop($synopsis)) . '</div></section>'; }
+        if ($plot) { $html .= '<section><h2>Сюжет книги</h2><div>' . wp_kses_post(wpautop($plot)) . '</div></section>'; }
+        if (is_array($phrases) && $phrases) {
+            $html .= '<section><h2>Крилаті фрази</h2>';
+            foreach ($phrases as $p) { if (!empty($p['text'])) { $html .= '<blockquote>' . esc_html($p['text']) . (!empty($p['context']) ? '<cite>' . esc_html($p['context']) . '</cite>' : '') . '</blockquote>'; } }
+            $html .= '</section>';
+        }
+        if (is_array($films) && $films) {
+            $html .= '<section><h2>Екранізації</h2><div class="uabe-films">';
+            foreach ($films as $film) {
+                if (empty($film['url'])) { continue; }
+                $html .= '<a class="uabe-film" href="' . esc_url($film['url']) . '" target="_blank" rel="noopener noreferrer">';
+                if (!empty($film['image'])) { $html .= '<img loading="lazy" src="' . esc_url($film['image']) . '" alt="">'; }
+                $html .= '<span>' . esc_html($film['title'] ?? 'Екранізація') . '</span><strong>Переглянути ↗</strong></a>';
+            }
+            $html .= '</div></section>';
+        }
+        $html .= '<section><h2>Ця книга на сайті:</h2>' . self::listing_links($id) . '</section></div>';
+        self::$rendering = false;
+        return $html;
+    }
+
+    private static function listing_links($book_id) {
+        $ids = get_post_meta($book_id,'_uabe_listing_ids',true);
+        if (!is_array($ids) || !$ids) { return '<p>Наразі активних оголошень цієї книги немає.</p>'; }
+        $html = '<ul class="uabe-listings">';
+        foreach (array_unique(array_map('absint',$ids)) as $listing_id) {
+            $p = get_post($listing_id);
+            if (!$p || $p->post_status !== 'publish') { continue; }
+            $price = self::listing_price($listing_id);
+            $html .= '<li><a href="' . esc_url(get_permalink($listing_id)) . '" target="_blank" rel="noopener noreferrer">' . esc_html(get_the_title($listing_id)) . '</a>';
+            if ($price !== '') { $html .= ' <span class="uabe-price">' . esc_html($price) . '</span>'; }
+            $html .= '</li>';
+        }
+        $html .= '</ul>';
+        return $html;
+    }
+
+    private static function listing_price($id) {
+        $keys = array('_price','hp_price','price');
+        foreach ($keys as $key) { $v = get_post_meta($id,$key,true); if ($v !== '' && is_scalar($v)) { return is_numeric($v) ? number_format_i18n((float)$v,0) . ' грн' : sanitize_text_field($v); } }
+        $all = get_post_meta($id);
+        foreach ($all as $key=>$values) { if (stripos($key,'price') !== false && !empty($values[0]) && is_scalar($values[0])) { return sanitize_text_field((string)$values[0]); } }
+        return '';
+    }
+
+    public static function sync_bookmarket() {
+        $s = self::settings();
+        $type = sanitize_key($s['listing_post_type']);
+        $page = 1; $processed = 0; $created = 0; $linked = 0;
+        do {
+            $q = new WP_Query(array('post_type'=>$type,'post_status'=>'publish','posts_per_page'=>100,'paged'=>$page,'fields'=>'ids','orderby'=>'date','order'=>'DESC','no_found_rows'=>false));
+            foreach ($q->posts as $listing_id) {
+                $title = trim(wp_strip_all_tags(get_the_title($listing_id)));
+                if ($title === '') { continue; }
+                $author = self::listing_author($listing_id, $s);
+                $book_id = self::find_canonical($title, $author);
+                if (!$book_id) {
+                    $book_id = wp_insert_post(array('post_type'=>self::CPT,'post_status'=>'publish','post_title'=>$title,'post_content'=>'','post_excerpt'=>''));
+                    if (is_wp_error($book_id) || !$book_id) { continue; }
+                    update_post_meta($book_id,'_uabe_author',$author);
+                    update_post_meta($book_id,'_uabe_title_key',self::normalize($title));
+                    update_post_meta($book_id,'_uabe_author_key',self::normalize($author));
+                    $created++;
+                }
+                $ids = get_post_meta($book_id,'_uabe_listing_ids',true);
+                if (!is_array($ids)) { $ids = array(); }
+                if (!in_array((int)$listing_id,$ids,true)) { $ids[] = (int)$listing_id; update_post_meta($book_id,'_uabe_listing_ids',$ids); $linked++; }
+                if (!has_post_thumbnail($book_id)) {
+                    $thumb = get_post_thumbnail_id($listing_id);
+                    if ($thumb) { set_post_thumbnail($book_id,$thumb); }
+                }
+                update_post_meta($listing_id,'_uabe_book_id',$book_id);
+                $processed++;
+                if (UABE_EDITION !== 'wporg' && !empty($s['auto_generate']) && !empty($s['openai_api_key']) && !self::has_generated_content($book_id) && self::can_generate()) {
+                    self::generate_book($book_id);
+                }
+            }
+            $max = (int)$q->max_num_pages;
+            wp_reset_postdata();
+            $page++;
+        } while ($page <= $max && $page <= 50);
+        $s['last_sync'] = time();
+        $s['last_error'] = '';
+        update_option(self::OPTION,$s,false);
+        update_option('uabe_last_sync_result',array('processed'=>$processed,'created'=>$created,'linked'=>$linked,'time'=>time()),false);
+        return array('processed'=>$processed,'created'=>$created,'linked'=>$linked);
+    }
+
+    private static function listing_author($listing_id,$s) {
+        $key = sanitize_key($s['author_meta_key']);
+        if ($key !== '') { $v = get_post_meta($listing_id,$key,true); if (is_scalar($v) && $v !== '') { return sanitize_text_field($v); } }
+        $all = get_post_meta($listing_id);
+        foreach ($all as $meta_key=>$values) {
+            if (preg_match('/author|writer|book.?author|автор/i',$meta_key) && !empty($values[0]) && is_scalar($values[0])) {
+                return sanitize_text_field((string)$values[0]);
+            }
+        }
+        return '';
+    }
+
+    private static function normalize($str) {
+        $str = remove_accents(mb_strtolower(trim((string)$str),'UTF-8'));
+        $str = preg_replace('/[^\p{L}\p{N}]+/u',' ',$str);
+        return trim(preg_replace('/\s+/u',' ',$str));
+    }
+
+    private static function find_canonical($title,$author) {
+        $tk = self::normalize($title); $ak = self::normalize($author);
+        if ($tk === '') { return 0; }
+        $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>array('publish','draft','private'),'posts_per_page'=>10,'fields'=>'ids','meta_query'=>array(array('key'=>'_uabe_title_key','value'=>$tk),array('key'=>'_uabe_author_key','value'=>$ak))));
+        if (!empty($q->posts)) { return (int)$q->posts[0]; }
+        // Exact title fallback only when author is absent on both sides; never merge different known authors.
+        if ($ak === '') {
+            $q2 = new WP_Query(array('post_type'=>self::CPT,'post_status'=>array('publish','draft','private'),'posts_per_page'=>5,'fields'=>'ids','meta_query'=>array(array('key'=>'_uabe_title_key','value'=>$tk))));
+            if (!empty($q2->posts)) { return (int)$q2->posts[0]; }
+        }
+        return 0;
+    }
+
+    private static function has_generated_content($id) {
+        return (bool)(get_post_meta($id,'_uabe_synopsis',true) && get_post_meta($id,'_uabe_generated_at',true));
+    }
+
+    private static function can_generate() {
+        return UABE_EDITION === 'wporg' || (class_exists('UABE_PayBox') && UABE_PayBox::is_pro());
+    }
+
+    public static function generate_book($id) {
+        if (!self::can_generate()) { return new WP_Error('uabe_pro','Автоматична генерація доступна у PRO.'); }
+        $s = self::settings();
+        if (empty($s['openai_api_key'])) { return new WP_Error('uabe_api_key','Додайте OpenAI API key у налаштуваннях плагіна.'); }
+        $title = get_the_title($id);
+        $author = get_post_meta($id,'_uabe_author',true);
+        $sources = self::research_sources($title,$author);
+        $prompt = "Підготуй українською мовою енциклопедичну сторінку про книгу. Назва: {$title}. Автор: {$author}. Використовуй лише факти з наведених джерел; якщо факту немає, не вигадуй. Створи короткий опис (до 120 слів), переказ сюжету власними словами (до 700 слів, без відтворення тексту книги), 3-5 крилатих фраз лише якщо точне формулювання підтверджене наведеним текстом джерела. Ніколи не вигадуй цитат. Для кожної фрази додай контекст. Поверни лише JSON з ключами synopsis, plot, phrases (масив об'єктів text,context), sources (масив URL).";
+        $payload = array('model'=>sanitize_text_field($s['openai_model']),'messages'=>array(array('role'=>'system','content'=>'Ти редактор книжкової енциклопедії. Не вигадуй факти й цитати. Не копіюй захищений авторським правом текст.'),array('role'=>'user','content'=>$prompt . "\n\nДжерела:\n" . wp_json_encode($sources,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES))),'temperature'=>0.3,'response_format'=>array('type'=>'json_object'));
+        $res = wp_remote_post('https://api.openai.com/v1/chat/completions',array('timeout'=>90,'headers'=>array('Authorization'=>'Bearer '.trim($s['openai_api_key']),'Content-Type'=>'application/json'),'body'=>wp_json_encode($payload)));
+        if (is_wp_error($res)) { return $res; }
+        if (200 !== (int)wp_remote_retrieve_response_code($res)) { return new WP_Error('uabe_ai_http','OpenAI API: HTTP '.(int)wp_remote_retrieve_response_code($res)); }
+        $body = json_decode(wp_remote_retrieve_body($res),true);
+        $raw = $body['choices'][0]['message']['content'] ?? '';
+        $data = json_decode($raw,true);
+        if (!is_array($data) || empty($data['synopsis'])) { return new WP_Error('uabe_ai_json','AI повернув неповний або некоректний результат.'); }
+        update_post_meta($id,'_uabe_synopsis',sanitize_textarea_field($data['synopsis']));
+        update_post_meta($id,'_uabe_plot',sanitize_textarea_field($data['plot'] ?? ''));
+        $phrases = array();
+        foreach ((array)($data['phrases'] ?? array()) as $p) {
+            $text = sanitize_text_field($p['text'] ?? '');
+            if ($text !== '' && mb_strlen($text,'UTF-8') <= 240) { $phrases[] = array('text'=>$text,'context'=>sanitize_text_field($p['context'] ?? '')); }
+        }
+        update_post_meta($id,'_uabe_phrases',$phrases);
+        update_post_meta($id,'_uabe_sources',array_values(array_filter(array_map('esc_url_raw',(array)($data['sources'] ?? array())))));
+        update_post_meta($id,'_uabe_generated_at',time());
+        $post = get_post($id);
+        if ($post && trim($post->post_content) === '') {
+            wp_update_post(array('ID'=>$id,'post_content'=>wp_kses_post(wpautop($data['synopsis'])),'post_status'=>'publish'));
+        }
+        return true;
+    }
+
+    private static function research_sources($title,$author) {
+        $out = array();
+        $q = rawurlencode(trim($title . ' ' . $author));
+        $google = wp_remote_get('https://www.googleapis.com/books/v1/volumes?q=' . rawurlencode('intitle:'.$title.' inauthor:'.$author) . '&maxResults=5',array('timeout'=>15));
+        if (!is_wp_error($google) && 200 === (int)wp_remote_retrieve_response_code($google)) {
+            $d = json_decode(wp_remote_retrieve_body($google),true);
+            foreach ((array)($d['items'] ?? array()) as $item) {
+                $v = $item['volumeInfo'] ?? array();
+                $out[] = array('source'=>'Google Books','title'=>$v['title'] ?? '', 'authors'=>$v['authors'] ?? array(), 'description'=>wp_strip_all_tags($v['description'] ?? ''),'url'=>$v['infoLink'] ?? '');
+            }
+        }
+        $open = wp_remote_get('https://openlibrary.org/search.json?title='.rawurlencode($title).'&author='.rawurlencode($author).'&limit=5',array('timeout'=>15));
+        if (!is_wp_error($open) && 200 === (int)wp_remote_retrieve_response_code($open)) {
+            $d = json_decode(wp_remote_retrieve_body($open),true);
+            foreach ((array)($d['docs'] ?? array()) as $item) {
+                $out[] = array('source'=>'Open Library','title'=>$item['title'] ?? '', 'authors'=>$item['author_name'] ?? array(), 'first_publish_year'=>$item['first_publish_year'] ?? '', 'key'=>$item['key'] ?? '');
+            }
+        }
+        $wiki = wp_remote_get('https://uk.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch='.rawurlencode($title.' '.$author).'&gsrlimit=3&prop=extracts|info&exintro=1&explaintext=1&inprop=url&format=json',array('timeout'=>15,'headers'=>array('User-Agent'=>'UA-Book-Encyclopedia/1.0 (+https://bookmarket.pp.ua/)')));
+        if (!is_wp_error($wiki) && 200 === (int)wp_remote_retrieve_response_code($wiki)) {
+            $d = json_decode(wp_remote_retrieve_body($wiki),true);
+            foreach ((array)($d['query']['pages'] ?? array()) as $item) { $out[] = array('source'=>'Українська Вікіпедія','title'=>$item['title'] ?? '', 'extract'=>mb_substr($item['extract'] ?? '',0,5000,'UTF-8'),'url'=>$item['fullurl'] ?? ''); }
+        }
+        return $out;
+    }
+
+    public static function import_films() {
+        $url = self::settings()['films_url'];
+        if (wp_parse_url($url,PHP_URL_HOST) !== 'bookmarket.pp.ua' || wp_parse_url($url,PHP_URL_PATH) !== '/films/') { return new WP_Error('uabe_films_url','Джерело екранізацій має бути https://bookmarket.pp.ua/films/.'); }
+        $res = wp_remote_get($url,array('timeout'=>25,'redirection'=>3,'headers'=>array('User-Agent'=>'Mozilla/5.0 UA-Book-Encyclopedia')));
+        if (is_wp_error($res)) { return $res; }
+        if (200 !== (int)wp_remote_retrieve_response_code($res)) { return new WP_Error('uabe_films_http','Не вдалося завантажити каталог екранізацій.'); }
+        $html = wp_remote_retrieve_body($res);
+        if (!class_exists('DOMDocument')) { return new WP_Error('uabe_dom','На сервері не ввімкнено DOMDocument.'); }
+        $dom = new DOMDocument(); libxml_use_internal_errors(true); $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html); libxml_clear_errors();
+        $xpath = new DOMXPath($dom); $count = 0;
+        foreach ($xpath->query('//a[@href]') as $a) {
+            $href = trim($a->getAttribute('href'));
+            if ($href === '' || strpos($href,'#') === 0) { continue; }
+            $absolute = wp_parse_url($href,PHP_URL_SCHEME) ? $href : home_url($href);
+            $host = wp_parse_url($absolute,PHP_URL_HOST);
+            if ($host !== 'bookmarket.pp.ua') { continue; }
+            $title = trim(preg_replace('/\s+/u',' ',wp_strip_all_tags($a->textContent)));
+            $img = $a->getElementsByTagName('img')->item(0);
+            $image = $img ? $img->getAttribute('src') : '';
+            if ($image && !wp_parse_url($image,PHP_URL_SCHEME)) { $image = home_url($image); }
+            if ($title === '' && $img) { $title = $img->getAttribute('alt'); }
+            if ($title === '') { continue; }
+            $norm = self::normalize($title);
+            $book_id = self::find_book_by_title($norm);
+            if (!$book_id) { continue; }
+            $films = get_post_meta($book_id,'_uabe_films',true); if (!is_array($films)) { $films = array(); }
+            $exists = false; foreach ($films as $f) { if (!empty($f['url']) && $f['url'] === $absolute) { $exists = true; } }
+            if (!$exists) { $films[] = array('title'=>$title,'url'=>esc_url_raw($absolute),'image'=>esc_url_raw($image)); update_post_meta($book_id,'_uabe_films',$films); $count++; }
+        }
+        update_option('uabe_films_imported_at',time(),false);
+        return $count;
+    }
+
+    private static function find_book_by_title($normalized) {
+        $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>5,'fields'=>'ids','meta_query'=>array(array('key'=>'_uabe_title_key','value'=>$normalized))));
+        return !empty($q->posts) ? (int)$q->posts[0] : 0;
+    }
+
+    public static function grid_query_compat($args,$settings,$runtime) {
+        if (!empty($settings['uabe_book_catalog'])) { $args['post_type'] = self::CPT; }
+        return $args;
+    }
+
+    public static function admin_menu() {
+        add_submenu_page('edit.php?post_type='.self::CPT,'Налаштування енциклопедії','Налаштування','manage_options','uabe-settings',array(__CLASS__,'settings_page'));
+    }
+
+    public static function register_settings() {
+        register_setting('uabe_settings_group',self::OPTION,array(__CLASS__,'sanitize_settings'));
+    }
+
+    public static function sanitize_settings($input) {
+        $old = self::settings();
+        $out = $old;
+        $out['bookmarket_url'] = 'https://bookmarket.pp.ua/';
+        $out['films_url'] = 'https://bookmarket.pp.ua/films/';
+        $out['listing_post_type'] = sanitize_key($input['listing_post_type'] ?? 'hp_listing');
+        $out['author_meta_key'] = sanitize_key($input['author_meta_key'] ?? '');
+        $out['openai_api_key'] = sanitize_text_field($input['openai_api_key'] ?? $old['openai_api_key']);
+        $out['openai_model'] = sanitize_text_field($input['openai_model'] ?? 'gpt-4.1-mini');
+        $out['auto_sync'] = !empty($input['auto_sync']) ? 1 : 0;
+        $out['auto_generate'] = !empty($input['auto_generate']) ? 1 : 0;
+        $out['grid_preset_id'] = absint($input['grid_preset_id'] ?? 0);
+        return $out;
+    }
+
+    public static function settings_page() {
+        if (!current_user_can('manage_options')) { return; }
+        $s = self::settings(); $result = get_option('uabe_last_sync_result',array());
+        echo '<div class="wrap"><h1>UA Book Encyclopedia</h1>';
+        echo '<p>Каталог книг і сторінки створюються з оголошень BookMarket. Повторні оголошення об’єднуються за назвою та автором.</p>';
+        echo '<form method="post" action="options.php">'; settings_fields('uabe_settings_group');
+        echo '<table class="form-table"><tr><th>Тип запису оголошень</th><td><input name="'.esc_attr(self::OPTION).'[listing_post_type]" value="'.esc_attr($s['listing_post_type']).'"><p class="description">Для HivePress зазвичай hp_listing.</p></td></tr>';
+        echo '<tr><th>Meta key автора</th><td><input name="'.esc_attr(self::OPTION).'[author_meta_key]" value="'.esc_attr($s['author_meta_key']).'" placeholder="автоматичне визначення"></td></tr>';
+        if (UABE_EDITION !== 'wporg') {
+            echo '<tr><th>OpenAI API key</th><td><input type="password" autocomplete="new-password" style="width:420px" name="'.esc_attr(self::OPTION).'[openai_api_key]" value="'.esc_attr($s['openai_api_key']).'"><p class="description">Ключ зберігається лише в налаштуваннях цього сайту. Для автоматичної генерації потрібна активна PRO-ліцензія.</p></td></tr>';
+            echo '<tr><th>Модель</th><td><input name="'.esc_attr(self::OPTION).'[openai_model]" value="'.esc_attr($s['openai_model']).'"></td></tr>';
+            echo '<tr><th>Автогенерація</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_generate]" value="1" '.checked($s['auto_generate'],1,false).'> Генерувати сторінку книги після першого виявлення</label></td></tr>';
+        }
+        echo '<tr><th>Автосинхронізація</th><td><label><input type="checkbox" name="'.esc_attr(self::OPTION).'[auto_sync]" value="1" '.checked($s['auto_sync'],1,false).'> Перевіряти оголошення двічі на добу</label></td></tr>';
+        echo '<tr><th>ID сітки UA Category Posts Grid</th><td><input type="number" min="0" name="'.esc_attr(self::OPTION).'[grid_preset_id]" value="'.absint($s['grid_preset_id']).'"><p class="description">Необов’язково. Вкажи ID готового пресета сітки для виводу каталогу.</p></td></tr></table>';
+        submit_button('Зберегти налаштування'); echo '</form>';
+        echo '<hr><h2>Синхронізація та імпорт</h2><p>Остання синхронізація: '.(!empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i',$s['last_sync'])) : 'ще не виконувалась').'</p>';
+        if ($result) { echo '<p>Перевірено оголошень: '.absint($result['processed']??0).'; нових книг: '.absint($result['created']??0).'; прив’язано оголошень: '.absint($result['linked']??0).'.</p>'; }
+        echo '<a class="button button-primary" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_sync'),'uabe_sync')).'">Синхронізувати зараз</a> ';
+        echo '<a class="button" href="'.esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'),'uabe_import_films')).'">Імпортувати екранізації з BookMarket</a>';
+        echo '<p><code>[ua_book_catalog]</code> — каталог; <code>[ua_winged_phrases]</code> — розгортання фраз; <code>[ua_book_grid]</code> — каталог із налаштованим пресетом Grid.</p>';
+        echo '<p>Сторінки: <a href="'.esc_url(home_url('/encyclopedia/')).'" target="_blank">/encyclopedia/</a> · <a href="'.esc_url(home_url('/winged-phrases/')).'" target="_blank">/winged-phrases/</a></p>';
+        echo '</div>';
+    }
+
+    public static function admin_sync() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden'); }
+        check_admin_referer('uabe_sync');
+        $r = self::sync_bookmarket();
+        wp_safe_redirect(add_query_arg('uabe_synced',absint($r['processed']),admin_url('edit.php?post_type='.self::CPT.'&page=uabe-settings'))); exit;
+    }
+
+    public static function admin_import_films() {
+        if (!current_user_can('manage_options')) { wp_die('Forbidden'); }
+        check_admin_referer('uabe_import_films');
+        $r = self::import_films();
+        $n = is_wp_error($r) ? 0 : absint($r);
+        wp_safe_redirect(add_query_arg('uabe_films',$n,admin_url('edit.php?post_type='.self::CPT.'&page=uabe-settings'))); exit;
+    }
+
+    public static function admin_generate() {
+        $id = absint($_GET['book_id'] ?? 0);
+        if (!current_user_can('edit_post',$id)) { wp_die('Forbidden'); }
+        check_admin_referer('uabe_generate_'.$id);
+        $r = self::generate_book($id);
+        $url = get_edit_post_link($id,'url');
+        wp_safe_redirect(add_query_arg('uabe_generated',is_wp_error($r)?'0':'1',$url)); exit;
+    }
+
+    public static function columns($cols) { $cols['uabe_author']='Автор'; $cols['uabe_listings']='Оголошення'; return $cols; }
+    public static function column_content($column,$id) {
+        if ($column==='uabe_author') { echo esc_html(get_post_meta($id,'_uabe_author',true)); }
+        if ($column==='uabe_listings') { $ids=get_post_meta($id,'_uabe_listing_ids',true); echo is_array($ids)?count($ids):0; }
+    }
+
+    public static function save_book_meta($post_id,$post) {
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) { return; }
+        if (!current_user_can('edit_post',$post_id)) { return; }
+        if (isset($_POST['uabe_author']) && check_admin_referer('uabe_book_meta','uabe_book_meta_nonce')) {
+            update_post_meta($post_id,'_uabe_author',sanitize_text_field(wp_unslash($_POST['uabe_author'])));
+            update_post_meta($post_id,'_uabe_title_key',self::normalize($post->post_title));
+            update_post_meta($post_id,'_uabe_author_key',self::normalize($_POST['uabe_author']));
+        }
+    }
+}
