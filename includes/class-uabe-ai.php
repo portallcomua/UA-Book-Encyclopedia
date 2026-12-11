@@ -43,8 +43,11 @@ final class UABE_AI {
     public static function generate($title, $author, $sources = array(), $known_quotes = array(), $mode = null) {
         $mode = $mode ?: self::mode();
         if ($mode === 'none') { return new WP_Error('uabe_ai_off', 'AI не налаштовано.'); }
-        if (!defined('UABE_EDITION') || UABE_EDITION === 'wporg' || !class_exists('UABE_PayBox') || !UABE_PayBox::is_pro()) {
-            return new WP_Error('uabe_pro_required', 'AI-генерація доступна у PRO після активації ліцензії через UA Project Manager → Pay Box.');
+        if (!defined('UABE_EDITION') || UABE_EDITION === 'wporg') {
+            return new WP_Error('uabe_pro_required', 'AI-генерація доступна у PRO-версії плагіна.');
+        }
+        if ($mode === 'paid' && (!class_exists('UABE_PayBox') || !UABE_PayBox::is_pro())) {
+            return new WP_Error('uabe_pro_required', 'Для платного AI потрібна активна PRO-ліцензія через UA Project Manager → Pay Box. Безкоштовний endpoint працює без PRO-ліцензії.');
         }
 
         $notes = array();
@@ -60,7 +63,7 @@ final class UABE_AI {
         foreach ((array)$known_quotes as $q) { if (!empty($q['text'])) { $quotes_txt[] = '- ' . $q['text']; } }
 
         $system = 'Ти — редактор української книжкової енциклопедії. Пиши українською, грамотно, своїми словами. '
-            . 'Не вигадуй фактів, дат, персонажів чи подій: якщо не впевнений — залиш поле порожнім рядком або порожнім масивом. '
+            . 'Не вигадуй фактів, дат, персонажів чи подій. Спочатку використовуй надані джерела; якщо їх недостатньо, використовуй лише достовірні відомості, які точно відомі про цей твір. Не підмінюй факти припущеннями. '
             . 'Не відтворюй текст книги дослівно; переказ — зв’язний огляд своїми словами. '
             . 'Не вигадуй і не додавай нових цитат. Масив quotes має містити лише дослівні фрази з переданого списку «Знайдені цитати», без зміни тексту; якщо список порожній — поверни порожній масив. Для наявних фраз поясни значення й контекст, не домислюй джерело. '
             . 'Відповідай ЛИШЕ валідним JSON-об’єктом без Markdown.';
