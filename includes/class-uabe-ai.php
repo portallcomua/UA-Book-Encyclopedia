@@ -25,8 +25,8 @@ final class UABE_AI {
     /** Який режим буде використано зараз: paid | free | none */
     public static function mode() {
         $s = UABE_Core::settings();
-        if (!empty($s['free_ai_enabled']) && trim((string)$s['free_ai_endpoint']) !== '') { return 'free'; }
         if (!empty($s['ai_enabled']) && trim((string)$s['ai_api_key']) !== '') { return 'paid'; }
+        if (!empty($s['free_ai_enabled']) && trim((string)$s['free_ai_endpoint']) !== '') { return 'free'; }
         return 'none';
     }
 

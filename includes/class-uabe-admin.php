@@ -124,14 +124,14 @@ final class UABE_Admin {
             <a class="button button-primary" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_sync'), 'uabe_sync')); ?>">🔄 Синхронізувати оголошення</a>
             <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'), 'uabe_import_films')); ?>">🎬 Імпортувати екранізації з /films/</a>
             <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all'), 'uabe_generate_all')); ?>">📝 Наповнити нові книги</a>
-            <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all&partial=1'), 'uabe_generate_all')); ?>">✨ Дозаповнити часткові</a>
+            <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all&partial=1'), 'uabe_generate_all')); ?>">✨ Дозаповнити всі незаповнені книги</a>
             <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_run_batch'), 'uabe_run_batch')); ?>">▶ Обробити чергу зараз</a>
         </p>
         <p class="description">
             Остання синхронізація: <?php echo !empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i', $s['last_sync'])) : 'ще не виконувалась'; ?>.
             <?php if ($res) { echo esc_html(sprintf('Оголошень: %d, нових книг: %d.', $res['processed'] ?? 0, $res['created'] ?? 0)); } ?>
             <?php if ($fr) { echo esc_html(sprintf(' Екранізацій прив’язано: %d.', $fr['count'] ?? 0)) . (!empty($fr['error']) ? ' <span style="color:#b32d2e">' . esc_html($fr['error']) . '</span>' : ''); } ?>
-            «Дозаповнити часткові» — після додавання платного ключа: AI покращить автоматичні тексти, ручні правки не чіпаються.
+            «Дозаповнити всі незаповнені книги» ставить у чергу лише нові, помилкові та частково наповнені книги. Готові книги не перезаписуються, ручні правки зберігаються.
         </p>
 
         <form method="post" action="options.php">

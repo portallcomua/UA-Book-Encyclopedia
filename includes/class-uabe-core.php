@@ -136,7 +136,7 @@ final class UABE_Core {
         elseif (empty($s['auto_sync']) && wp_next_scheduled(self::CRON)) { wp_clear_scheduled_hook(self::CRON); }
         if (get_option('uabe_132_migration_done') !== '1') {
             self::create_pages();
-            if (!empty($s['auto_generate'])) { self::queue_all_books(true, true); }
+            if (!empty($s['auto_generate'])) { self::queue_all_books(true, false); }
             wp_schedule_single_event(time() + 90, self::CRON);
             update_option('uabe_132_migration_done', '1', false);
         }

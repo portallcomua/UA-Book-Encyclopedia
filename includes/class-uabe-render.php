@@ -218,7 +218,12 @@ final class UABE_Render {
             $h .= '<section class="uabe-section" id="uabe-' . esc_attr($k) . '"><h2>' . esc_html(self::LABELS[$k]) . '</h2>' . self::text_html($v, $id, !empty($s['auto_link_titles']), in_array($k, array('characters','events'), true)) . '</section>';
         }
         if (!$sections) {
-            $h .= '<section class="uabe-section uabe-pending"><p>Енциклопедична стаття про цю книгу готується. Тим часом перегляньте пропозиції продавців нижче.</p></section>';
+            $h .= '<section class="uabe-section uabe-pending"><p>Енциклопедична стаття ще не наповнена. Її можна запустити на генерацію з адмінки.</p>';
+            if (current_user_can('edit_post', $id)) {
+                $gen_url = wp_nonce_url(admin_url('admin-post.php?action=uabe_generate&book_id=' . $id), 'uabe_generate_' . $id);
+                $h .= '<p><a class="uabe-btn uabe-btn-primary" href="' . esc_url($gen_url) . '">Запустити наповнення цієї книги</a></p>';
+            }
+            $h .= '</section>';
         }
 
         if ($phrases) {
@@ -365,24 +370,36 @@ final class UABE_Render {
     public static function phrases_shortcode() {
         self::enqueue();
         $q = new WP_Query(array('post_type'=>UABE_Core::CPT,'post_status'=>'publish','posts_per_page'=>-1,'orderby'=>'title','order'=>'ASC','meta_query'=>array(array('key'=>'_uabe_phrases','compare'=>'EXISTS'))));
-        $h = '<div class="uabe uabe-phrases"><input type="search" class="uabe-phrase-filter" placeholder="Знайти фразу, книгу чи автора…" aria-label="Фільтр фраз">';
+        $h = '<div class="uabe uabe-phrases">';
+        $shown = 0;
         while ($q->have_posts()) {
             $q->the_post();
             $id = get_the_ID();
-            $phrases = get_post_meta($id, '_uabe_phrases', true);
-            $phrases = is_array($phrases) ? array_values(array_filter($phrases, function ($p) { return is_array($p) && !empty($p['text']); })) : array();
+            $raw = get_post_meta($id, '_uabe_phrases', true);
+            $phrases = array(); $seen = array();
+            foreach (is_array($raw) ? $raw : array() as $phrase) {
+                if (!is_array($phrase) || empty($phrase['text'])) { continue; }
+                $line = UABE_Core::utrim(wp_strip_all_tags((string)$phrase['text']));
+                $key = UABE_Core::normalize($line);
+                if ($line === '' || $key === '' || isset($seen[$key])) { continue; }
+                $seen[$key] = true;
+                $phrases[] = $line;
+            }
             if (!$phrases) { continue; }
-            $author = get_post_meta($id, '_uabe_author', true);
+            $shown++;
+            $author = trim((string)get_post_meta($id, '_uabe_author', true));
+            $label = get_the_title() . ($author !== '' ? ', ' . $author : '');
             $panel_id = 'uabe-phrase-panel-' . absint($id);
-            $h .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '"><span>' . esc_html(get_the_title()) . ($author ? ' <small>— ' . esc_html($author) . '</small>' : '') . '</span><span class="uabe-count">' . count($phrases) . '</span></button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden>';
-            foreach ($phrases as $p) { $h .= self::quote_html($p); }
-            $h .= '<p class="uabe-phrase-links"><a href="' . esc_url(get_permalink($id)) . '">Сторінка книги →</a></p>';
+            $h .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '">' . esc_html($label) . '</button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden>';
+            $h .= '<ul class="uabe-list uabe-phrase-list">';
+            foreach ($phrases as $line) { $h .= '<li>' . esc_html($line) . '</li>'; }
+            $h .= '</ul>';
             $listings = self::listings($id);
             if ($listings) {
                 $h .= '<div class="uabe-phrase-listings"><strong>Оголошення цієї книги:</strong><ul>';
                 foreach ($listings as $listing) {
                     $h .= '<li><a href="' . esc_url($listing['url']) . '" target="_blank" rel="noopener noreferrer">' . esc_html($listing['title']) . '</a>';
-                    if (!empty($listing['price'])) { $h .= ' <span class="uabe-price">' . esc_html($listing['price']) . '</span>'; }
+                    if (!empty($listing['price'])) { $h .= ' — ' . esc_html($listing['price']); }
                     $h .= '</li>';
                 }
                 $h .= '</ul></div>';
@@ -390,6 +407,7 @@ final class UABE_Render {
             $h .= '</div></section>';
         }
         wp_reset_postdata();
+        if (!$shown) { $h .= '<p class="uabe-empty">Крилаті фрази ще не додані до енциклопедії.</p>'; }
         return $h . '</div>';
     }
 
