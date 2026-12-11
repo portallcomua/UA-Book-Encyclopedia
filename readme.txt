@@ -4,7 +4,7 @@ Tags: books, encyclopedia, hivepress, bookmarket, quotes
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -34,6 +34,8 @@ Shortcodes: [ua_book_catalog], [ua_book_grid], [ua_winged_phrases], [ua_book_lin
 3. За бажання — вставте AI-ключ і натисніть «Дозаповнити часткові».
 
 == Changelog ==
+= 1.3.3 =
+* Після оновлення в чергу ставляться всі наявні опубліковані книги, включно з раніше позначеними як готові, щоб зібрати джерела крилатих фраз і додати пояснення без перезапису вже заповнених розділів.
 = 1.3.2 =
 * Відновлено повну реалізацію енциклопедії в інсталяційному ZIP.
 * Безкоштовний AI має пріоритет; платний ключ не потрібен.
