@@ -157,19 +157,48 @@ final class UABE_Core {
             }
             update_option('uabe_135_generation_migration_done', '1', false);
         }
+        // 1.3.7: repair the existing phrases page and retry incomplete books.
+        if (get_option('uabe_137_page_generation_migration_done') !== '1') {
+            self::create_pages();
+            if (!empty($s['auto_generate'])) {
+                self::queue_all_books(true, false);
+                self::schedule_batch(20);
+            }
+            update_option('uabe_137_page_generation_migration_done', '1', false);
+        }
     }
 
     private static function create_pages() {
         $s = self::settings(); $ch = array();
-        if (empty($s['catalog_page_id']) || !get_post($s['catalog_page_id'])) {
-            $ex = get_page_by_path('encyclopedia', OBJECT, 'page');
-            $id = $ex ? $ex->ID : wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Книжкова енциклопедія','post_name'=>'encyclopedia','post_content'=>'[ua_book_catalog]'));
-            if (!is_wp_error($id) && $id) { $ch['catalog_page_id'] = (int)$id; }
+        $catalog = absint($s['catalog_page_id']) ? get_post(absint($s['catalog_page_id'])) : null;
+        if (!$catalog || $catalog->post_type !== 'page') {
+            $catalog = get_page_by_path('encyclopedia', OBJECT, 'page');
+            if (!$catalog) {
+                $id = wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Книжкова енциклопедія','post_name'=>'encyclopedia','post_content'=>'[ua_book_catalog]'));
+                $catalog = !is_wp_error($id) ? get_post($id) : null;
+            }
         }
-        if (empty($s['phrases_page_id']) || !get_post($s['phrases_page_id'])) {
-            $ex = get_page_by_path('winged-phrases', OBJECT, 'page');
-            $id = $ex ? $ex->ID : wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Крилаті фрази з книг','post_name'=>'winged-phrases','post_content'=>'[ua_winged_phrases]'));
-            if (!is_wp_error($id) && $id) { $ch['phrases_page_id'] = (int)$id; }
+        if ($catalog && $catalog->post_type === 'page') {
+            if (!has_shortcode($catalog->post_content, 'ua_book_catalog')) {
+                wp_update_post(array('ID'=>$catalog->ID,'post_content'=>trim($catalog->post_content) . "\n\n[ua_book_catalog]"));
+            }
+            $ch['catalog_page_id'] = (int)$catalog->ID;
+        }
+
+        $phrases = absint($s['phrases_page_id']) ? get_post(absint($s['phrases_page_id'])) : null;
+        if (!$phrases || $phrases->post_type !== 'page') {
+            $phrases = get_page_by_path('winged-phrases', OBJECT, 'page');
+            if (!$phrases) {
+                $id = wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Крилаті фрази з книг','post_name'=>'winged-phrases','post_content'=>'[ua_winged_phrases]'));
+                $phrases = !is_wp_error($id) ? get_post($id) : null;
+            }
+        }
+        if ($phrases && $phrases->post_type === 'page') {
+            // Repair an existing page too: a stored page ID without the shortcode rendered no phrases.
+            if (!has_shortcode($phrases->post_content, 'ua_winged_phrases')) {
+                wp_update_post(array('ID'=>$phrases->ID,'post_content'=>trim($phrases->post_content) . "\n\n[ua_winged_phrases]"));
+            }
+            $ch['phrases_page_id'] = (int)$phrases->ID;
         }
         if ($ch) { self::update_settings($ch); }
     }
