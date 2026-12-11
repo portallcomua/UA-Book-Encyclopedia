@@ -49,8 +49,13 @@ final class UABE_AI {
     public static function generate($title, $author, $sources = array(), $known_quotes = array(), $mode = null) {
         $mode = $mode ?: self::mode();
         if ($mode === 'none') { return new WP_Error('uabe_ai_off', 'AI не налаштовано.'); }
-        if (!defined('UABE_EDITION') || UABE_EDITION === 'wporg') {
-            return new WP_Error('uabe_pro_required', 'AI-генерація доступна у PRO-версії плагіна.');
+        if (!defined('UABE_EDITION')) {
+            return new WP_Error('uabe_edition', 'Не вдалося визначити редакцію плагіна.');
+        }
+        // The WordPress.org edition may use the separately configured free-tier endpoint.
+        // Only paid AI is restricted to the PRO edition and an active Pay Box license.
+        if (UABE_EDITION === 'wporg' && $mode === 'paid') {
+            return new WP_Error('uabe_pro_required', 'Платний AI доступний лише у PRO-версії плагіна.');
         }
         if ($mode === 'paid' && (!class_exists('UABE_PayBox') || !UABE_PayBox::is_pro())) {
             return new WP_Error('uabe_pro_required', 'Для платного AI потрібна активна PRO-ліцензія через UA Project Manager → Pay Box. Безкоштовний endpoint працює без PRO-ліцензії.');
@@ -152,10 +157,7 @@ final class UABE_AI {
             if (in_array($provider, array('openai','gemini','groq','pollinations'), true)) {
                 $body['response_format'] = array('type'=>'json_object');
             }
-            if ($mode === 'free') {
-                $body['referrer'] = (string)wp_parse_url(home_url('/'), PHP_URL_HOST);
-                $body['private']  = true;
-            }
+            // Keep the request compatible with standard OpenAI-compatible endpoints (including Gemini).
         }
 
         $res = wp_remote_post($endpoint, array(
