@@ -3,7 +3,7 @@
  * Plugin Name: UA Book Encyclopedia
  * Plugin URI: https://github.com/portallcomua/UA-Book-Encyclopedia
  * Description: Книжкова енциклопедія BookMarket: автоматичні сторінки книг з оголошень, описи, переказ сюжету, крилаті фрази з поясненням, екранізації з /films/, перелінковка та пошук. Працює без платних API; ключ AI — для вищої якості.
- * Version: 1.3.5
+ * Version: 1.3.6
  * Update URI: https://github.com/portallcomua/UA-Book-Encyclopedia
  * Requires at least: 6.0
  * Requires PHP: 7.4
