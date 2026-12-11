@@ -112,9 +112,11 @@
 
 .uabe-quote-source{margin:.5em 0 0;font-size:.88em}.uabe-quote-source a{text-decoration:underline}.uabe-phrase-listings{margin:1em 0;padding-top:.7em;border-top:1px solid var(--uabe-line)}.uabe-phrase-listings ul{margin:.5em 0;padding-left:1.25em}.uabe-phrase-listings li{margin:.35em 0}
 
-/* Крилаті фрази: компактний список оголошень під цитатами */
-.uabe-phrase-listings{margin:.8em 0 0;padding-top:.6em;border-top:1px solid var(--uabe-line)}
-.uabe-phrase-listings ul{list-style:none;margin:0;padding:0}
-.uabe-phrase-listings li{display:flex;flex-direction:column;align-items:flex-start;gap:0;margin:.55em 0}
+
+/* Компактний перелік оголошень і фільму на сторінці крилатих фраз */
+.uabe-phrase-listings{list-style:none;margin:.65em 0 0;padding:.55em 0 0;border-top:1px solid var(--uabe-line)}
+.uabe-phrase-listings li{margin:.3em 0;font-size:.88em;line-height:1.35}
 .uabe-phrase-listings a{text-decoration:underline}
-.uabe-phrase-price{display:block;font-size:.75em;line-height:1.25;color:var(--uabe-muted)}
+.uabe-phrase-film{display:flex;flex-wrap:wrap;gap:.35em .65em;margin:.7em 0 0;font-size:.88em}
+.uabe-phrase-film span{font-weight:600}
+.uabe-phrase-film a{text-decoration:underline}
