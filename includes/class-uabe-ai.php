@@ -104,7 +104,7 @@ final class UABE_AI {
             $provider = 'custom';
             $endpoint = trim((string)$s['free_ai_endpoint']);
             $model    = trim((string)$s['free_ai_model']) ?: 'openai';
-            $key      = '';
+            $key      = trim((string)($s['free_ai_api_key'] ?? ''));
         } else {
             $provider = isset($providers[$s['ai_provider']]) ? $s['ai_provider'] : 'openai';
             $endpoint = trim((string)$s['ai_endpoint']) !== '' ? trim((string)$s['ai_endpoint']) : $providers[$provider]['endpoint'];
