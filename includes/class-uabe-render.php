@@ -388,8 +388,7 @@ final class UABE_Render {
             if ($title_key === '') { $title_key = UABE_Core::normalize(get_the_title($id)); }
             $author_key = (string)get_post_meta($id, '_uabe_author_key', true);
             if ($author_key === '') { $author_key = UABE_Core::normalize($author); }
-            $author_words = preg_split('/\s+/u', trim($author_key));
-            $author_key = $author_key !== '' ? (string)end($author_words) : '';
+            // Group by the complete normalized author name, not surname alone.
             $group_key = $title_key . '|' . $author_key;
 
             $phrases = array();
@@ -488,9 +487,9 @@ final class UABE_Render {
             if ($listings) {
                 $h .= '<ul class="uabe-phrase-listings">';
                 foreach ($listings as $listing) {
-                    $parts = array($listing['title']);
+                    $parts = array($group['title']);
                     if ($group['author'] !== '') { $parts[] = $group['author']; }
-                    if (!empty($listing['price'])) { $parts[] = $listing['price']; }
+                    $parts[] = !empty($listing['price']) ? $listing['price'] : 'ціна договірна';
                     $h .= '<li><a href="' . esc_url($listing['url']) . '">' . esc_html(implode(', ', $parts)) . '</a></li>';
                 }
                 $h .= '</ul>';
