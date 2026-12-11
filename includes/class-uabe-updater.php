@@ -3,7 +3,7 @@ if (!defined('ABSPATH')) { exit; }
 
 final class UABE_Updater {
     const REPO = 'portallcomua/UA-Book-Encyclopedia';
-    const CACHE = 'uabe_github_release_v1';
+    const CACHE = 'uabe_github_release_v2';
 
     public static function init() {
         add_filter('update_plugins_github.com',array(__CLASS__,'update_uri'),10,4);
@@ -19,11 +19,11 @@ final class UABE_Updater {
             'timeout'=>15,'headers'=>array('Accept'=>'application/vnd.github+json','User-Agent'=>'UA-Book-Encyclopedia-Updater')
         ));
         if (is_wp_error($response) || 200 !== (int)wp_remote_retrieve_response_code($response)) {
-            set_site_transient(self::CACHE,array(),15*MINUTE_IN_SECONDS); return array();
+            set_site_transient(self::CACHE,array(),5*MINUTE_IN_SECONDS); return array();
         }
         $data = json_decode(wp_remote_retrieve_body($response),true);
         if (!is_array($data) || empty($data['tag_name'])) { $data = array(); }
-        set_site_transient(self::CACHE,$data,6*HOUR_IN_SECONDS);
+        set_site_transient(self::CACHE,$data,15*MINUTE_IN_SECONDS);
         return $data;
     }
 
@@ -53,6 +53,7 @@ final class UABE_Updater {
         $release = self::release(); $version = self::version($release); $package = self::package($release);
         if (!$version || !$package || !version_compare($version,UABE_VERSION,'>')) { return $transient; }
         $plugin = plugin_basename(UABE_FILE);
+        unset($transient->no_update[$plugin]);
         $transient->response[$plugin] = (object)array('slug'=>'ua-book-encyclopedia','plugin'=>$plugin,'new_version'=>$version,'url'=>'https://github.com/'.self::REPO,'package'=>$package,'requires'=>'6.0','requires_php'=>'7.4');
         return $transient;
     }
