@@ -272,10 +272,14 @@ final class UABE_Admin {
 
     public static function action_generate() {
         $id = absint($_GET['book_id'] ?? 0);
-        if (!current_user_can('edit_post', $id)) { wp_die('Недостатньо прав.'); }
+        if (!$id || !current_user_can('edit_post', $id)) { wp_die('Недостатньо прав.'); }
         check_admin_referer('uabe_generate_' . $id);
-        $r = UABE_Core::generate_book($id, !empty($_GET['force']));
-        wp_safe_redirect(add_query_arg(array('uabe_generated'=>is_wp_error($r) ? '0' : '1', 'uabe_msg'=>is_wp_error($r) ? rawurlencode($r->get_error_message()) : ''), get_edit_post_link($id, 'url')));
+        UABE_Core::queue_book($id);
+        spawn_cron();
+        $referer = wp_get_referer();
+        $target = ($referer && strpos($referer, admin_url()) !== 0) ? $referer : get_permalink($id);
+        $target = remove_query_arg(array('uabe_generation','uabe_generated','uabe_msg'), $target);
+        wp_safe_redirect(add_query_arg('uabe_generation', 'queued', $target));
         exit;
     }
 
