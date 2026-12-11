@@ -50,6 +50,7 @@ final class UABE_Core {
             'last_error'        => '',
             'free_ai_enabled'   => 0,
             'free_ai_endpoint'  => '',
+            'free_ai_api_key'  => '',
             'free_ai_model'     => '',
             'ai_enabled'        => 0,
             'ai_provider'       => 'openai',
@@ -165,6 +166,17 @@ final class UABE_Core {
                 self::schedule_batch(20);
             }
             update_option('uabe_137_page_generation_migration_done', '1', false);
+        }
+        // 1.3.8: queue every published book that is missing any required encyclopedia section,
+        // regardless of its old generation status.
+        if (get_option('uabe_138_full_content_migration_done') !== '1') {
+            self::create_pages();
+            if (!empty($s['auto_generate'])) {
+                self::queue_incomplete_books();
+                self::schedule_batch(20);
+                spawn_cron();
+            }
+            update_option('uabe_138_full_content_migration_done', '1', false);
         }
     }
 
@@ -411,6 +423,33 @@ final class UABE_Core {
         return count($ids);
     }
 
+    /**
+     * Queue all published books missing one or more of the seven required text sections.
+     * This checks actual content, not only the historical status flag.
+     */
+    public static function queue_incomplete_books() {
+        $ids = get_posts(array(
+            'post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,
+            'fields'=>'ids','orderby'=>'ID','order'=>'ASC',
+        ));
+        $queued = 0;
+        foreach ($ids as $id) {
+            $missing = false;
+            foreach (self::SECTIONS as $field) {
+                if (trim((string)get_post_meta($id, '_uabe_' . $field, true)) === '') {
+                    $missing = true;
+                    break;
+                }
+            }
+            if ($missing) {
+                update_post_meta($id, '_uabe_generation_status', 'queued');
+                $queued++;
+            }
+        }
+        if ($queued) { self::schedule_batch(10); }
+        return $queued;
+    }
+
     public static function queued_count() {
         $q = new WP_Query(array('post_type'=>self::CPT,'post_status'=>'publish','posts_per_page'=>1,'fields'=>'ids','meta_query'=>array(array('key'=>'_uabe_generation_status','value'=>'queued'))));
         return (int)$q->found_posts;
@@ -540,11 +579,11 @@ final class UABE_Core {
         $phr = get_post_meta($id, '_uabe_phrases', true);
         self::reindex($id);
         if ($filled === 0 && empty($phr)) {
-            update_post_meta($id, '_uabe_generation_status', $sources ? 'needs_editorial_content' : 'no_sources');
-            return new WP_Error('uabe_no_content', 'Відомостей не знайдено' . ($mode === 'none' ? ' у відкритих джерелах' : ', AI теж не відповів') . '. Заповни розділи вручну або додай AI-ключ.');
+            update_post_meta($id, '_uabe_generation_status', $mode === 'none' ? 'needs_api_key' : ($sources ? 'needs_editorial_content' : 'no_sources'));
+            return new WP_Error('uabe_no_content', $mode === 'none' ? 'Відкриті джерела не дали достатньо матеріалу для статті. Потрібен API-ключ AI (можна використати безкоштовний тариф) для повного наповнення.' : 'AI та відкриті джерела не дали достатньо підтверджених відомостей. Потрібна редакторська перевірка.');
         }
         update_post_meta($id, '_uabe_generated_at', time());
-        update_post_meta($id, '_uabe_generation_status', $filled === count(self::SECTIONS) ? 'complete' : 'partial');
+        update_post_meta($id, '_uabe_generation_status', $filled === count(self::SECTIONS) ? 'complete' : ($mode === 'none' ? 'needs_api_key' : 'partial'));
         return true;
     }
 
