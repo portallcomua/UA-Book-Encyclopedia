@@ -100,12 +100,14 @@ final class UABE_Admin {
         $o = esc_attr(UABE_Core::OPTION);
         $total = (int)(wp_count_posts(UABE_Core::CPT)->publish ?? 0);
         $mode = UABE_AI::mode();
+        $paybox_ready = class_exists('UABE_PayBox') && UABE_PayBox::is_pro();
         $res = get_option('uabe_last_sync_result', array());
         $fr  = get_option('uabe_last_films_import', array());
         $providers = UABE_AI::providers();
         ?>
         <div class="wrap uabe-admin">
         <h1>📚 UA Book Encyclopedia <small style="font-size:13px;color:#666">v<?php echo esc_html(UABE_VERSION); ?></small></h1>
+        <?php if (UABE_EDITION !== 'wporg') : ?><p class="description"><strong>UA Project Manager Pay Box:</strong> <?php echo $paybox_ready ? 'PRO-ліцензія активна.' : 'PRO-ліцензія не активна або сервіс не ввімкнений. Перевір сервіс ua-book-encyclopedia у UA Project Manager → Pay Box.'; ?></p><?php endif; ?>
         <?php if (!empty($s['last_error'])) : ?><div class="notice notice-error"><p><?php echo esc_html($s['last_error']); ?></p></div><?php endif; ?>
 
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0">
@@ -139,14 +141,14 @@ final class UABE_Admin {
 
         <h2>🤖 Генерація текстів</h2>
         <table class="form-table" role="presentation">
-        <tr><th>Безкоштовний режим</th><td>
-            <p><strong>Завжди працює без ключа:</strong> Українська Вікіпедія (вступ, сюжет, персонажі, історія створення), Вікіцитати, Google Books, Open Library — бібліографія, анотації, обкладинки.</p>
-            <label><input type="checkbox" name="<?php echo $o; ?>[free_ai_enabled]" value="1" <?php checked($s['free_ai_enabled'], 1); ?>> Додатково використовувати безкоштовний AI без ключа (дописує відсутні розділи, пояснення цитат, теми)</label>
-            <p><input class="regular-text" type="url" name="<?php echo $o; ?>[free_ai_endpoint]" value="<?php echo esc_attr($s['free_ai_endpoint']); ?>"> модель <input type="text" name="<?php echo $o; ?>[free_ai_model]" value="<?php echo esc_attr($s['free_ai_model']); ?>" style="width:120px"></p>
-            <p class="description">OpenAI-сумісний endpoint без авторизації (за замовчуванням Pollinations). Безкоштовні сервіси мають ліміти й можуть бути повільними — тоді плагін просто використовує відкриті джерела.</p>
+        <tr><th>Відкриті джерела</th><td>
+            <p><strong>Без API-ключа:</strong> українська Вікіпедія, Вікіцитати, Google Books та Open Library. Результат залежить від наявності матеріалів про конкретну книгу.</p>
+            <label><input type="checkbox" name="<?php echo $o; ?>[free_ai_enabled]" value="1" <?php checked($s['free_ai_enabled'], 1); ?>> Додатково використовувати власний OpenAI-сумісний endpoint, який не потребує авторизації</label>
+            <p><input class="regular-text" type="url" name="<?php echo $o; ?>[free_ai_endpoint]" value="<?php echo esc_attr($s['free_ai_endpoint']); ?>" placeholder="https://…/v1/chat/completions"> модель <input type="text" name="<?php echo $o; ?>[free_ai_model]" value="<?php echo esc_attr($s['free_ai_model']); ?>" style="width:160px"></p>
+            <p class="description">Pollinations більше не працює без ключа. Для нього обери провайдера Pollinations AI нижче, введи API-ключ і ввімкни PRO у UA Project Manager → Pay Box.</p>
         </td></tr>
         <tr><th>Платний AI (якість вища)</th><td>
-            <label><input type="checkbox" name="<?php echo $o; ?>[ai_enabled]" value="1" <?php checked($s['ai_enabled'], 1); ?>> Використовувати платний AI, якщо ключ введено (має пріоритет над безкоштовним)</label>
+            <label><input type="checkbox" name="<?php echo $o; ?>[ai_enabled]" value="1" <?php checked($s['ai_enabled'], 1); ?>> Використовувати AI з API-ключем (потрібна активна PRO-ліцензія)</label>
         </td></tr>
         <tr><th>Провайдер</th><td>
             <select name="<?php echo $o; ?>[ai_provider]" id="uabe-provider">
@@ -160,7 +162,7 @@ final class UABE_Admin {
         <tr><th>Модель</th><td>
             <input class="regular-text" list="uabe-models" name="<?php echo $o; ?>[ai_model]" value="<?php echo esc_attr($s['ai_model']); ?>">
             <datalist id="uabe-models"><?php foreach ($providers as $p) { foreach ($p['models'] as $m) { echo '<option value="' . esc_attr($m) . '">'; } } ?></datalist>
-            <p class="description">Обери зі списку або впиши будь-яку модель свого провайдера.</p>
+            <p class="description">Обери зі списку або впиши модель провайдера. Pollinations також потребує власний API-ключ.</p>
         </td></tr>
         <tr><th>Власний endpoint</th><td>
             <input class="regular-text" type="url" name="<?php echo $o; ?>[ai_endpoint]" value="<?php echo esc_attr($s['ai_endpoint']); ?>" placeholder="порожньо = endpoint обраного провайдера">
