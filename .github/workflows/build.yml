@@ -44,6 +44,9 @@ jobs:
           cp mailing-template.md dist/mailing-template.md
           (cd build/pro && zip -qr ../../dist/ua-book-encyclopedia-pro.zip ua-book-encyclopedia)
           (cd build/wporg && zip -qr ../../dist/ua-book-encyclopedia-wporg.zip ua-book-encyclopedia)
+          unzip -l dist/ua-book-encyclopedia-pro.zip | grep -q 'includes/class-uabe-updater.php'
+          unzip -l dist/ua-book-encyclopedia-pro.zip | grep -q 'includes/class-uabe-paybox.php'
+          if unzip -l dist/ua-book-encyclopedia-wporg.zip | grep -Eq 'includes/class-uabe-(updater|paybox)\.php'; then echo 'WP.org package must not contain PRO updater or Pay Box'; exit 1; fi
           sha256sum dist/*.zip > dist/SHA256SUMS.txt
           mkdir -p dist/wordpress-org-assets
           cp -R wordpress-org-assets/. dist/wordpress-org-assets/
