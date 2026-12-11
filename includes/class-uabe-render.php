@@ -218,10 +218,15 @@ final class UABE_Render {
             $h .= '<section class="uabe-section" id="uabe-' . esc_attr($k) . '"><h2>' . esc_html(self::LABELS[$k]) . '</h2>' . self::text_html($v, $id, !empty($s['auto_link_titles']), in_array($k, array('characters','events'), true)) . '</section>';
         }
         if (!$sections) {
-            $h .= '<section class="uabe-section uabe-pending"><p>Енциклопедична стаття ще не наповнена. Її можна запустити на генерацію з адмінки.</p>';
-            if (current_user_can('edit_post', $id)) {
+            $generation_status = (string)get_post_meta($id, '_uabe_generation_status', true);
+            $is_waiting = in_array($generation_status, array('queued','processing'), true);
+            $message = $is_waiting
+                ? 'Енциклопедичну статтю поставлено в чергу. Розділи з’являться після завершення обробки.'
+                : 'Для цієї книги ще не сформовано енциклопедичну статтю.';
+            $h .= '<section class="uabe-section uabe-pending"><p>' . esc_html($message) . '</p>';
+            if (!$is_waiting && current_user_can('edit_post', $id)) {
                 $gen_url = wp_nonce_url(admin_url('admin-post.php?action=uabe_generate&book_id=' . $id), 'uabe_generate_' . $id);
-                $h .= '<p><a class="uabe-btn uabe-btn-primary" href="' . esc_url($gen_url) . '">Запустити наповнення цієї книги</a></p>';
+                $h .= '<p><a class="uabe-btn uabe-btn-primary" href="' . esc_url($gen_url) . '">Повторити наповнення книги</a></p>';
             }
             $h .= '</section>';
         }
