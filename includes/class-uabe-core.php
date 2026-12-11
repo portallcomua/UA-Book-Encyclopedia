@@ -48,9 +48,9 @@ final class UABE_Core {
             'phrases_page_id'   => 0,
             'last_sync'         => 0,
             'last_error'        => '',
-            'free_ai_enabled'   => 1,
-            'free_ai_endpoint'  => 'https://text.pollinations.ai/openai',
-            'free_ai_model'     => 'openai',
+            'free_ai_enabled'   => 0,
+            'free_ai_endpoint'  => '',
+            'free_ai_model'     => '',
             'ai_enabled'        => 0,
             'ai_provider'       => 'openai',
             'ai_endpoint'       => '',
@@ -63,7 +63,15 @@ final class UABE_Core {
     }
 
     public static function settings() {
-        $s = wp_parse_args(get_option(self::OPTION, array()), self::defaults());
+        $stored = get_option(self::OPTION, array());
+        $stored = is_array($stored) ? $stored : array();
+        // The legacy Pollinations endpoint stopped accepting unauthenticated generation requests.
+        if (($stored['free_ai_endpoint'] ?? '') === 'https://text.pollinations.ai/openai') {
+            $stored['free_ai_enabled'] = 0;
+            $stored['free_ai_endpoint'] = '';
+            update_option(self::OPTION, $stored, false);
+        }
+        $s = wp_parse_args($stored, self::defaults());
         if ($s['ai_endpoint'] === 'https://api.openai.com/v1/chat/completions' && $s['ai_provider'] === 'openai') { $s['ai_endpoint'] = ''; }
         return $s;
     }
@@ -139,6 +147,15 @@ final class UABE_Core {
             if (!empty($s['auto_generate'])) { self::queue_all_books(true, false); }
             wp_schedule_single_event(time() + 90, self::CRON);
             update_option('uabe_132_migration_done', '1', false);
+        }
+        // One-time catch-up for existing books that were never populated or remained partial.
+        if (get_option('uabe_135_generation_migration_done') !== '1') {
+            self::create_pages();
+            if (!empty($s['auto_generate'])) {
+                self::queue_all_books(true, false);
+                self::schedule_batch(20);
+            }
+            update_option('uabe_135_generation_migration_done', '1', false);
         }
     }
 
