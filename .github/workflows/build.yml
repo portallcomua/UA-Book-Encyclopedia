@@ -15,7 +15,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          VERSION="$(sed -n 's/^ *\\* Version: *//p' ua-book-encyclopedia.php | head -n1 | tr -d '\\r')"
+          VERSION="$(sed -n 's/^ *\* Version: *//p' ua-book-encyclopedia.php | head -n1 | tr -d '\r')"
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Check PHP syntax
