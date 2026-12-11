@@ -388,7 +388,7 @@ final class UABE_Render {
             if ($title_key === '') { $title_key = UABE_Core::normalize(get_the_title($id)); }
             $author_key = (string)get_post_meta($id, '_uabe_author_key', true);
             if ($author_key === '') { $author_key = UABE_Core::normalize($author); }
-            $author_words = preg_split('/\\s+/u', trim($author_key));
+            $author_words = preg_split('/\s+/u', trim($author_key));
             $author_key = $author_key !== '' ? (string)end($author_words) : '';
             $group_key = $title_key . '|' . $author_key;
 
