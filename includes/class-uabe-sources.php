@@ -62,16 +62,16 @@ final class UABE_Sources {
         $parts = preg_split('/^(={2,4})\s*(.+?)\s*\1\s*$/mu', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
         $intro = trim($parts[0] ?? '');
         $sections = array();
-        for ($i = 1; $i + 2 < count($parts) + 1; $i += 3) {
+        for ($i = 1; $i + 2 < count($parts); $i += 3) {
             $heading = UABE_Core::normalize($parts[$i + 1] ?? '');
             $body = trim($parts[$i + 2] ?? '');
             if ($body === '' || mb_strlen($body) < 120) { continue; }
             $field = '';
             if (preg_match('/історія створення|передумов|історія написання|написання|публікац|історія видання|створення|контекст/u', $heading)) { $field = 'background'; }
             elseif (preg_match('/сюжет|зміст|переказ|фабула/u', $heading)) { $field = 'plot'; }
-            elseif (preg_match('/персонаж|дійові особи|герої|образи/u', $heading)) { $field = 'characters'; }
-            elseif (preg_match('/основні події|хронолог/u', $heading)) { $field = 'events'; }
-            elseif (preg_match('/фінал|кінцівк|розв.язк/u', $heading)) { $field = 'ending'; }
+            elseif (preg_match('/персонаж|дійові особи|головні герої|герої|образи/u', $heading)) { $field = 'characters'; }
+            elseif (preg_match('/основні події|ключові події|хронолог|розвиток подій/u', $heading)) { $field = 'events'; }
+            elseif (preg_match('/фінал|кінцівк|розв.язк|епілог/u', $heading)) { $field = 'ending'; }
             if ($field !== '' && empty($sections[$field])) { $sections[$field] = sanitize_textarea_field($body); }
         }
         $image = $p['original']['source'] ?? '';
