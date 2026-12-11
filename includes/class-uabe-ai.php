@@ -25,7 +25,13 @@ final class UABE_AI {
     public static function mode() {
         $s = UABE_Core::settings();
         if (!empty($s['ai_enabled']) && trim((string)$s['ai_api_key']) !== '') { return 'paid'; }
-        if (!empty($s['free_ai_enabled']) && trim((string)$s['free_ai_endpoint']) !== '') { return 'free'; }
+        $free_endpoint = trim((string)$s['free_ai_endpoint']);
+        $free_key = trim((string)($s['free_ai_api_key'] ?? ''));
+        if (!empty($s['free_ai_enabled']) && $free_endpoint !== '') {
+            // Google Gemini's OpenAI-compatible endpoint requires an API key, even on its free quota.
+            if (strpos($free_endpoint, 'generativelanguage.googleapis.com') !== false && $free_key === '') { return 'none'; }
+            return 'free';
+        }
         return 'none';
     }
 
