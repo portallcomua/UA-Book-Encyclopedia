@@ -5,12 +5,13 @@ final class UABE_Admin {
 
     const STATUS = array(
         'new'=>'Нова','queued'=>'У черзі','processing'=>'Обробка','complete'=>'Готово','partial'=>'Частково',
-        'no_sources'=>'Немає джерел','needs_editorial_content'=>'Потрібна ручна правка','error'=>'Помилка',
+        'no_sources'=>'Немає джерел','needs_editorial_content'=>'Потрібна ручна правка','needs_api_key'=>'Потрібен AI API-ключ','error'=>'Помилка',
     );
 
     public static function init() {
         add_action('admin_menu', array(__CLASS__, 'menu'));
         add_action('admin_init', array(__CLASS__, 'register_settings'));
+        add_action('update_option_' . UABE_Core::OPTION, array(__CLASS__, 'settings_updated'), 10, 3);
         add_action('admin_notices', array(__CLASS__, 'notices'));
         foreach (array('sync','generate','import_films','generate_all','test_ai','run_batch') as $a) {
             add_action('admin_post_uabe_' . $a, array(__CLASS__, 'action_' . $a));
@@ -41,6 +42,13 @@ final class UABE_Admin {
         register_setting('uabe_settings_group', UABE_Core::OPTION, array('sanitize_callback'=>array(__CLASS__, 'sanitize')));
     }
 
+    public static function settings_updated($old, $new, $option) {
+        if (UABE_AI::mode() !== 'none' && (!empty($new['ai_api_key']) || !empty($new['free_ai_api_key']) || !empty($new['free_ai_endpoint']))) {
+            UABE_Core::queue_incomplete_books();
+            spawn_cron();
+        }
+    }
+
     public static function sanitize($in) {
         $in  = is_array($in) ? $in : array();
         $old = UABE_Core::settings();
@@ -54,6 +62,9 @@ final class UABE_Admin {
         $fe = esc_url_raw(trim((string)($in['free_ai_endpoint'] ?? '')));
         $out['free_ai_endpoint'] = (wp_parse_url($fe, PHP_URL_SCHEME) === 'https') ? $fe : $old['free_ai_endpoint'];
         $out['free_ai_model']    = sanitize_text_field($in['free_ai_model'] ?? 'openai');
+        $free_key = trim((string)($in['free_ai_api_key'] ?? ''));
+        if (!empty($in['free_ai_api_key_delete'])) { $out['free_ai_api_key'] = ''; }
+        elseif ($free_key !== '') { $out['free_ai_api_key'] = sanitize_text_field($free_key); $out['free_ai_enabled'] = 1; }
 
         $providers = UABE_AI::providers();
         $out['ai_provider'] = isset($providers[$in['ai_provider'] ?? '']) ? $in['ai_provider'] : 'openai';
@@ -114,7 +125,7 @@ final class UABE_Admin {
             <?php
             $cards = array(
                 'Книг у каталозі'=>$total,'Повністю готові'=>self::count_status('complete'),'Частково'=>self::count_status('partial'),
-                'У черзі'=>self::count_status('queued'),'Потрібна правка'=>self::count_status('needs_editorial_content') + self::count_status('no_sources'),
+                'У черзі'=>self::count_status('queued'),'Потрібен API-ключ'=>self::count_status('needs_api_key'),'Потрібна правка'=>self::count_status('needs_editorial_content') + self::count_status('no_sources'),
             );
             foreach ($cards as $l => $n) { echo '<div style="background:#fff;border:1px solid #dcdcde;border-left:4px solid #0057b7;padding:10px 16px;min-width:130px"><div style="font-size:22px;font-weight:600">' . number_format_i18n($n) . '</div><div style="color:#646970">' . esc_html($l) . '</div></div>'; }
             ?>
@@ -133,7 +144,7 @@ final class UABE_Admin {
             Остання синхронізація: <?php echo !empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i', $s['last_sync'])) : 'ще не виконувалась'; ?>.
             <?php if ($res) { echo esc_html(sprintf('Оголошень: %d, нових книг: %d.', $res['processed'] ?? 0, $res['created'] ?? 0)); } ?>
             <?php if ($fr) { echo esc_html(sprintf(' Екранізацій прив’язано: %d.', $fr['count'] ?? 0)) . (!empty($fr['error']) ? ' <span style="color:#b32d2e">' . esc_html($fr['error']) . '</span>' : ''); } ?>
-            «Дозаповнити всі незаповнені книги» ставить у чергу лише нові, помилкові та частково наповнені книги. Готові книги не перезаписуються, ручні правки зберігаються.
+            «Дозаповнити всі незаповнені книги» перевіряє фактичну наявність усіх семи розділів і ставить у чергу кожну книгу, де бракує хоча б одного. Уже заповнені розділи та ручні правки не перезаписуються.
         </p>
 
         <form method="post" action="options.php">
@@ -143,9 +154,11 @@ final class UABE_Admin {
         <table class="form-table" role="presentation">
         <tr><th>Відкриті джерела</th><td>
             <p><strong>Без API-ключа:</strong> українська Вікіпедія, Вікіцитати, Google Books та Open Library. Результат залежить від наявності матеріалів про конкретну книгу.</p>
-            <label><input type="checkbox" name="<?php echo $o; ?>[free_ai_enabled]" value="1" <?php checked($s['free_ai_enabled'], 1); ?>> Додатково використовувати власний OpenAI-сумісний endpoint, який не потребує авторизації</label>
+            <label><input type="checkbox" name="<?php echo $o; ?>[free_ai_enabled]" value="1" <?php checked($s['free_ai_enabled'], 1); ?>> Використовувати безкоштовний тариф AI (може працювати з безкоштовним API-ключем)</label>
             <p><input class="regular-text" type="url" name="<?php echo $o; ?>[free_ai_endpoint]" value="<?php echo esc_attr($s['free_ai_endpoint']); ?>" placeholder="https://…/v1/chat/completions"> модель <input type="text" name="<?php echo $o; ?>[free_ai_model]" value="<?php echo esc_attr($s['free_ai_model']); ?>" style="width:160px"></p>
-            <p class="description">Pollinations більше не працює без ключа. Для нього обери провайдера Pollinations AI нижче, введи API-ключ і ввімкни PRO у UA Project Manager → Pay Box.</p>
+            <p><input class="regular-text" type="password" autocomplete="new-password" name="<?php echo $o; ?>[free_ai_api_key]" value="" placeholder="<?php echo !empty($s['free_ai_api_key']) ? esc_attr('Безкоштовний ключ збережено: …' . substr($s['free_ai_api_key'], -4)) : 'Безкоштовний API-ключ (якщо потрібен провайдеру)'; ?>"></p>
+            <?php if (!empty($s['free_ai_api_key'])) : ?><label><input type="checkbox" name="<?php echo $o; ?>[free_ai_api_key_delete]" value="1"> видалити безкоштовний ключ</label><?php endif; ?>
+            <p class="description">Безкоштовний тариф може мати ліміти та нижчу якість. Наприклад, ключ із безкоштовною квотою Google AI Studio можна використати тут. Для платних тарифів використовуйте налаштування нижче.</p>
         </td></tr>
         <tr><th>Платний AI (якість вища)</th><td>
             <label><input type="checkbox" name="<?php echo $o; ?>[ai_enabled]" value="1" <?php checked($s['ai_enabled'], 1); ?>> Використовувати AI з API-ключем (потрібна активна PRO-ліцензія)</label>
@@ -229,7 +242,7 @@ final class UABE_Admin {
 
     public static function action_generate_all() {
         self::guard('uabe_generate_all');
-        $n = UABE_Core::queue_all_books(!empty($_GET['partial']));
+        $n = !empty($_GET['partial']) ? UABE_Core::queue_incomplete_books() : UABE_Core::queue_all_books(false, false);
         spawn_cron();
         self::back(array('uabe_queued'=>$n));
     }
