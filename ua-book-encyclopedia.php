@@ -31,6 +31,12 @@ if (UABE_EDITION !== 'wporg') {
     if (file_exists(UABE_PATH . 'includes/class-uabe-paybox.php')) { require_once UABE_PATH . 'includes/class-uabe-paybox.php'; }
     if (file_exists(UABE_PATH . 'includes/class-uabe-updater.php')) { require_once UABE_PATH . 'includes/class-uabe-updater.php'; }
 }
-add_action('plugins_loaded', array('UABE_Core', 'init'));
+add_action('plugins_loaded', array('UABE_Core', 'init'), 10);
+if (UABE_EDITION !== 'wporg') {
+    // These modules were loaded but their init() methods were never registered: without
+    // this hook WordPress cannot discover GitHub updates and Pay Box cannot register its service.
+    if (class_exists('UABE_PayBox')) { add_action('plugins_loaded', array('UABE_PayBox', 'init'), 30); }
+    if (class_exists('UABE_Updater')) { add_action('plugins_loaded', array('UABE_Updater', 'init'), 30); }
+}
 register_activation_hook(__FILE__, array('UABE_Core', 'activate'));
 register_deactivation_hook(__FILE__, array('UABE_Core', 'deactivate'));
