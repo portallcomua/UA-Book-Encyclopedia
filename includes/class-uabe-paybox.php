@@ -6,7 +6,8 @@ final class UABE_PayBox {
     const SERVICE_SLUG = 'ua-book-encyclopedia';
 
     public static function init() {
-        add_action('plugins_loaded', array(__CLASS__, 'register_service'), 30);
+        // Called from plugins_loaded after all active plugins have loaded their classes.
+        self::register_service();
     }
 
     public static function manager_available() {
