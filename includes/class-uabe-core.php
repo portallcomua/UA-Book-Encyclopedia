@@ -412,7 +412,7 @@ final class UABE_Core {
 
     public static function queue_all_books($include_partial = false, $include_complete = false) {
         $statuses = array('new','error','processing');
-        if ($include_partial) { $statuses = array_merge($statuses, array('partial','no_sources','needs_editorial_content')); }
+        if ($include_partial) { $statuses = array_merge($statuses, array('partial','no_sources','needs_editorial_content','needs_api_key')); }
         if ($include_complete) { $statuses[] = 'complete'; }
         $ids = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_query'=>array('relation'=>'OR',
             array('key'=>'_uabe_generation_status','compare'=>'NOT EXISTS'),
