@@ -388,7 +388,7 @@ final class UABE_Render {
             if (!$phrases) { continue; }
             $shown++;
             $author = trim((string)get_post_meta($id, '_uabe_author', true));
-            $label = get_the_title() . ($author !== '' ? ', ' . $author : '');
+            $label = get_the_title() . ($author !== '' ? ' — ' . $author : '');
             $panel_id = 'uabe-phrase-panel-' . absint($id);
             $h .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '">' . esc_html($label) . '</button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden>';
             $h .= '<ul class="uabe-list uabe-phrase-list">';
@@ -396,10 +396,10 @@ final class UABE_Render {
             $h .= '</ul>';
             $listings = self::listings($id);
             if ($listings) {
-                $h .= '<div class="uabe-phrase-listings"><strong>Оголошення цієї книги:</strong><ul>';
+                $h .= '<div class="uabe-phrase-listings"><ul>';
                 foreach ($listings as $listing) {
                     $h .= '<li><a href="' . esc_url($listing['url']) . '" target="_blank" rel="noopener noreferrer">' . esc_html($listing['title']) . '</a>';
-                    if (!empty($listing['price'])) { $h .= ' — ' . esc_html($listing['price']); }
+                    if (!empty($listing['price'])) { $h .= '<small class="uabe-phrase-price">' . esc_html($listing['price']) . '</small>'; }
                     $h .= '</li>';
                 }
                 $h .= '</ul></div>';
