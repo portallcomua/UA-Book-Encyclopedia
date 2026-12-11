@@ -32,7 +32,7 @@ final class UABE_AI {
     public static function mode_label($mode = null) {
         $mode = $mode ?: self::mode();
         if ($mode === 'paid') { return 'Платний AI (ключ)'; }
-        if ($mode === 'free') { return 'Безкоштовний AI (без ключа)'; }
+        if ($mode === 'free') { return 'Безкоштовний AI (free-tier)'; }
         return 'Лише відкриті джерела';
     }
 
