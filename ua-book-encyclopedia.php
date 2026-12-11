@@ -15,7 +15,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-define('UABE_VERSION', '1.3.5');
+define('UABE_VERSION', '1.3.6');
 define('UABE_FILE', __FILE__);
 define('UABE_PATH', plugin_dir_path(__FILE__));
 define('UABE_URL', plugin_dir_url(__FILE__));
