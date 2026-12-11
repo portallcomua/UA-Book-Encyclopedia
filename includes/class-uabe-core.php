@@ -136,7 +136,7 @@ final class UABE_Core {
         elseif (empty($s['auto_sync']) && wp_next_scheduled(self::CRON)) { wp_clear_scheduled_hook(self::CRON); }
         if (get_option('uabe_132_migration_done') !== '1') {
             self::create_pages();
-            if (!empty($s['auto_generate'])) { self::queue_all_books(true); }
+            if (!empty($s['auto_generate'])) { self::queue_all_books(true, true); }
             wp_schedule_single_event(time() + 90, self::CRON);
             update_option('uabe_132_migration_done', '1', false);
         }
@@ -352,9 +352,10 @@ final class UABE_Core {
         if (!wp_next_scheduled(self::BATCH)) { wp_schedule_single_event(time() + $delay, self::BATCH); }
     }
 
-    public static function queue_all_books($include_partial = false) {
+    public static function queue_all_books($include_partial = false, $include_complete = false) {
         $statuses = array('new','error','processing');
         if ($include_partial) { $statuses = array_merge($statuses, array('partial','no_sources','needs_editorial_content')); }
+        if ($include_complete) { $statuses[] = 'complete'; }
         $ids = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_query'=>array('relation'=>'OR',
             array('key'=>'_uabe_generation_status','compare'=>'NOT EXISTS'),
             array('key'=>'_uabe_generation_status','value'=>$statuses,'compare'=>'IN'),
