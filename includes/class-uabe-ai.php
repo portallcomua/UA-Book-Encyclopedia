@@ -2,10 +2,8 @@
 if (!defined('ABSPATH')) { exit; }
 
 /**
- * AI layer. Два режими:
- *  - безкоштовний (без ключа) — OpenAI-сумісний публічний endpoint (за замовчуванням Pollinations);
- *  - платний — OpenAI / OpenRouter / Gemini / Groq / Anthropic Claude / будь-який OpenAI-сумісний.
- * Якщо обидва недоступні, плагін працює лише з відкритими джерелами (Вікіпедія, Вікіцитати, Google Books, Open Library).
+ * AI layer. OpenAI-compatible providers require their own API key. Pollinations now requires a key too.
+ * If no AI key is configured, generation uses verified public sources only.
  */
 final class UABE_AI {
 
@@ -14,6 +12,7 @@ final class UABE_AI {
     public static function providers() {
         return array(
             'openai'     => array('label'=>'OpenAI',                    'endpoint'=>'https://api.openai.com/v1/chat/completions',                               'models'=>array('gpt-4.1-mini','gpt-4o-mini','gpt-4.1','gpt-5-mini')),
+            'pollinations'=>array('label'=>'Pollinations AI',           'endpoint'=>'https://gen.pollinations.ai/v1/chat/completions',                            'models'=>array('openai/gpt-5.4-nano','openai/gpt-4o-mini')),
             'anthropic'  => array('label'=>'Anthropic Claude',          'endpoint'=>'https://api.anthropic.com/v1/messages',                                     'models'=>array('claude-haiku-5-5','claude-sonnet-5-5')),
             'gemini'     => array('label'=>'Google Gemini',             'endpoint'=>'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'models'=>array('gemini-2.5-flash','gemini-2.5-pro')),
             'openrouter' => array('label'=>'OpenRouter',                'endpoint'=>'https://openrouter.ai/api/v1/chat/completions',                             'models'=>array('openai/gpt-4o-mini','anthropic/claude-haiku-5-5','google/gemini-2.5-flash')),
@@ -44,6 +43,9 @@ final class UABE_AI {
     public static function generate($title, $author, $sources = array(), $known_quotes = array(), $mode = null) {
         $mode = $mode ?: self::mode();
         if ($mode === 'none') { return new WP_Error('uabe_ai_off', 'AI не налаштовано.'); }
+        if (!defined('UABE_EDITION') || UABE_EDITION === 'wporg' || !class_exists('UABE_PayBox') || !UABE_PayBox::is_pro()) {
+            return new WP_Error('uabe_pro_required', 'AI-генерація доступна у PRO після активації ліцензії через UA Project Manager → Pay Box.');
+        }
 
         $notes = array();
         foreach ((array)$sources as $src) {
@@ -138,7 +140,7 @@ final class UABE_AI {
                 $body['max_tokens']  = $max_tokens;
                 $body['temperature'] = $temp;
             }
-            if (in_array($provider, array('openai','gemini','groq'), true)) {
+            if (in_array($provider, array('openai','gemini','groq','pollinations'), true)) {
                 $body['response_format'] = array('type'=>'json_object');
             }
             if ($mode === 'free') {
