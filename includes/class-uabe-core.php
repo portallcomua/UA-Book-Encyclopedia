@@ -178,6 +178,8 @@ final class UABE_Core {
             }
             update_option('uabe_138_full_content_migration_done', '1', false);
         }
+        // Continuous queue watchdog: recover interrupted work and restart missing cron events.
+        self::recover_generation_queue();
     }
 
     private static function create_pages() {
@@ -407,7 +409,32 @@ final class UABE_Core {
     }
 
     public static function schedule_batch($delay = 60) {
-        if (!wp_next_scheduled(self::BATCH)) { wp_schedule_single_event(time() + $delay, self::BATCH); }
+        $next = wp_next_scheduled(self::BATCH);
+        if ($next && $next < time() - 60) {
+            wp_unschedule_event($next, self::BATCH);
+            $next = false;
+        }
+        if (!$next) { wp_schedule_single_event(time() + max(5, absint($delay)), self::BATCH); }
+    }
+
+    /** Recover abandoned processing records and ensure a pending batch has a live cron event. */
+    public static function recover_generation_queue() {
+        if (get_transient('uabe_queue_watchdog')) { return; }
+        set_transient('uabe_queue_watchdog', 1, 60);
+        $processing = get_posts(array(
+            'post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids',
+            'meta_query'=>array(array('key'=>'_uabe_generation_status','value'=>'processing')),
+        ));
+        foreach ($processing as $id) {
+            $attempt = absint(get_post_meta($id, '_uabe_last_attempt', true));
+            if (!$attempt || $attempt < time() - 15 * MINUTE_IN_SECONDS) {
+                update_post_meta($id, '_uabe_generation_status', 'queued');
+            }
+        }
+        if (self::queued_count()) {
+            self::schedule_batch(5);
+            if (!defined('DOING_CRON') || !DOING_CRON) { spawn_cron(); }
+        }
     }
 
     public static function queue_all_books($include_partial = false, $include_complete = false) {
@@ -456,16 +483,44 @@ final class UABE_Core {
     }
 
     public static function generate_batch() {
-        if (get_transient('uabe_batch_lock')) { return 0; }
-        set_transient('uabe_batch_lock', 1, 10 * MINUTE_IN_SECONDS);
-        if (function_exists('set_time_limit')) { @set_time_limit(600); }
-        $s = self::settings();
-        $ids = get_posts(array('post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>max(1, min(10, absint($s['batch_size']))),'fields'=>'ids','orderby'=>'ID','order'=>'ASC',
-            'meta_query'=>array(array('key'=>'_uabe_generation_status','value'=>'queued'))));
-        foreach ($ids as $id) { self::generate_book($id); }
-        delete_transient('uabe_batch_lock');
-        if (self::queued_count()) { self::schedule_batch(45); }
-        return count($ids);
+        // add_option() provides an atomic lock across concurrent WP-Cron requests.
+        $lock_key = 'uabe_batch_lock_option';
+        $locked_at = absint(get_option($lock_key, 0));
+        if ($locked_at && $locked_at > time() - 15 * MINUTE_IN_SECONDS) { return 0; }
+        if ($locked_at) { delete_option($lock_key); }
+        if (!add_option($lock_key, time(), '', false)) { return 0; }
+        $processed = 0;
+        try {
+            if (function_exists('set_time_limit')) { @set_time_limit(600); }
+            $s = self::settings();
+            $limit = max(1, min(10, absint($s['batch_size'])));
+            $ids = get_posts(array(
+                'post_type'=>self::CPT,'post_status'=>'publish','numberposts'=>$limit,
+                'fields'=>'ids','orderby'=>'ID','order'=>'ASC',
+                'meta_query'=>array(array('key'=>'_uabe_generation_status','value'=>'queued')),
+            ));
+            foreach ($ids as $id) {
+                try {
+                    $result = self::generate_book($id);
+                    if (is_wp_error($result)) {
+                        update_post_meta($id, '_uabe_last_error', $result->get_error_message());
+                    } else {
+                        delete_post_meta($id, '_uabe_last_error');
+                    }
+                } catch (Throwable $error) {
+                    update_post_meta($id, '_uabe_generation_status', 'error');
+                    update_post_meta($id, '_uabe_last_error', sanitize_text_field($error->getMessage()));
+                }
+                $processed++;
+            }
+        } finally {
+            delete_option($lock_key);
+            if (self::queued_count()) {
+                self::schedule_batch(5);
+                if (!defined('DOING_CRON') || !DOING_CRON) { spawn_cron(); }
+            }
+        }
+        return $processed;
     }
 
     /**
