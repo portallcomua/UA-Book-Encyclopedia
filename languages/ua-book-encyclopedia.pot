@@ -1,0 +1,439 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: UA Book Encyclopedia 1.5.0\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Книжкова енциклопедія"
+msgstr ""
+
+msgid "Книга"
+msgstr ""
+
+msgid "Енциклопедія книг"
+msgstr ""
+
+msgid "Додати книгу"
+msgstr ""
+
+msgid "Редагувати книгу"
+msgstr ""
+
+msgid "Усі книги"
+msgstr ""
+
+msgid "Шукати книги"
+msgstr ""
+
+msgid "Автори"
+msgstr ""
+
+msgid "Автор"
+msgstr ""
+
+msgid "Теми й жанри"
+msgstr ""
+
+msgid "Тема"
+msgstr ""
+
+msgid "Персонажі"
+msgstr ""
+
+msgid "Персонаж"
+msgstr ""
+
+msgid "Шукати"
+msgstr ""
+
+msgid "Додати"
+msgstr ""
+
+msgid "Редагувати"
+msgstr ""
+
+msgid "Книгу створено з оголошення, очікує на наповнення."
+msgstr ""
+
+msgid "Бракує розділів (%d/7): %s."
+msgstr ""
+
+msgid "У черзі на автоматичне наповнення."
+msgstr ""
+
+msgid "Повернуто в чергу після переривання попередньої обробки."
+msgstr ""
+
+msgid "Повторна спроба після помилки або відновлення з’єднання."
+msgstr ""
+
+msgid "У черзі на дозаповнення відсутніх розділів."
+msgstr ""
+
+msgid "Критична помилка обробки: "
+msgstr ""
+
+msgid "Книгу не знайдено."
+msgstr ""
+
+msgid "Тимчасова помилка мережі/API (спроба %d/6): %s."
+msgstr ""
+
+msgid "Відкриті джерела не дали достатньо матеріалу. Потрібен AI API-ключ для повного наповнення."
+msgstr ""
+
+msgid "AI та відкриті джерела не дали підтверджених відомостей. Потрібна ручна правка."
+msgstr ""
+
+msgid "У відкритих джерелах відомості про цю книгу не знайдено. Потрібна ручна правка або уточнення назви/автора."
+msgstr ""
+
+msgid "Заповнено %d/7 розділів без AI. Для решти потрібен AI API-ключ."
+msgstr ""
+
+msgid "Заповнено частково (%d/7 розділів)."
+msgstr ""
+
+msgid "Джерело екранізацій має бути https://bookmarket.pp.ua/films/."
+msgstr ""
+
+msgid "На сервері не ввімкнено PHP-розширення DOM."
+msgstr ""
+
+msgid "Не вдалося завантажити каталог екранізацій."
+msgstr ""
+
+msgid "Інший OpenAI-сумісний"
+msgstr ""
+
+msgid "Платний AI (ключ)"
+msgstr ""
+
+msgid "Безкоштовний AI (free-tier)"
+msgstr ""
+
+msgid "Лише відкриті джерела"
+msgstr ""
+
+msgid "AI не налаштовано."
+msgstr ""
+
+msgid "Не вдалося визначити редакцію плагіна."
+msgstr ""
+
+msgid "Платний AI доступний лише у PRO-версії плагіна."
+msgstr ""
+
+msgid "Для платного AI потрібна активна PRO-ліцензія через UA Project Manager → Pay Box. Безкоштовний endpoint працює без PRO-ліцензії."
+msgstr ""
+
+msgid "Потрібен HTTPS endpoint AI API."
+msgstr ""
+
+msgid "AI API повернув відповідь у невідомому форматі."
+msgstr ""
+
+msgid "AI повернув невалідний JSON (можливо, відповідь обрізана — збільш max tokens)."
+msgstr ""
+
+msgid "AI не повернув жодного заповненого розділу."
+msgstr ""
+
+msgid "Недостатньо прав."
+msgstr ""
+
+msgid "Налаштування енциклопедії"
+msgstr ""
+
+msgid "Налаштування"
+msgstr ""
+
+msgid "Синхронізацію виконано. Оброблено оголошень: %d."
+msgstr ""
+
+msgid "Імпорт екранізацій: прив’язано нових відео — %d."
+msgstr ""
+
+msgid "Поставлено в чергу книг: %d. Наповнення йде у фоні."
+msgstr ""
+
+msgid "Оброблено книг зараз: %d."
+msgstr ""
+
+msgid "Книгу поставлено в чергу наповнення. Статус оновиться після завершення фонової обробки."
+msgstr ""
+
+msgid "Кеш оновлень GitHub очищено. Тепер сторінка «Плагіни» покаже найновіший реліз."
+msgstr ""
+
+msgid "Сторінку книги наповнено."
+msgstr ""
+
+msgid "Наповнити не вдалося: "
+msgstr ""
+
+msgid "PRO-ліцензія активна."
+msgstr ""
+
+msgid "PRO-ліцензія не активна або сервіс не ввімкнений. Перевір сервіс ua-book-encyclopedia у UA Project Manager → Pay Box."
+msgstr ""
+
+msgid "Всього книг у каталозі"
+msgstr ""
+
+msgid "Повністю заповнено"
+msgstr ""
+
+msgid "Заповнено частково"
+msgstr ""
+
+msgid "Очікують обробки"
+msgstr ""
+
+msgid "Мають помилки"
+msgstr ""
+
+msgid "Потребують даних або API"
+msgstr ""
+
+msgid "Режим генерації"
+msgstr ""
+
+msgid "Дії"
+msgstr ""
+
+msgid "Синхронізувати оголошення"
+msgstr ""
+
+msgid "Імпортувати екранізації з /films/"
+msgstr ""
+
+msgid "Наповнити нові книги"
+msgstr ""
+
+msgid "Дозаповнити всі незаповнені книги"
+msgstr ""
+
+msgid "Обробити чергу зараз"
+msgstr ""
+
+msgid "Перевірити оновлення PRO"
+msgstr ""
+
+msgid "Остання синхронізація:"
+msgstr ""
+
+msgid "ще не виконувалась"
+msgstr ""
+
+msgid "Оголошень: %d, нових книг: %d."
+msgstr ""
+
+msgid " Екранізацій прив’язано: %d."
+msgstr ""
+
+msgid "Повністю заповнені книги публікуються в каталозі автоматично; неповні й помилкові залишаються чернетками в адмінці до завершення наповнення."
+msgstr ""
+
+msgid "Генерація текстів"
+msgstr ""
+
+msgid "Відкриті джерела"
+msgstr ""
+
+msgid "Автоматизація та BookMarket"
+msgstr ""
+
+msgid "Зберегти налаштування"
+msgstr ""
+
+msgid "Тест генерації"
+msgstr ""
+
+msgid "Поточний режим"
+msgstr ""
+
+msgid "Платний AI"
+msgstr ""
+
+msgid "Безкоштовний AI"
+msgstr ""
+
+msgid "Згенерувати тест: «Кобзар» — Тарас Шевченко"
+msgstr ""
+
+msgid "Результат"
+msgstr ""
+
+msgid "Цитати"
+msgstr ""
+
+msgid "Шорткоди"
+msgstr ""
+
+msgid "Сторінки:"
+msgstr ""
+
+msgid "Усі статуси наповнення"
+msgstr ""
+
+msgid "Оголошення"
+msgstr ""
+
+msgid "Статус наповнення"
+msgstr ""
+
+msgid "У публічному каталозі"
+msgstr ""
+
+msgid "Чернетка — приховано від відвідувачів"
+msgstr ""
+
+msgid "Наповнити"
+msgstr ""
+
+msgid "Перегенерувати"
+msgstr ""
+
+msgid "Енциклопедична сторінка книги"
+msgstr ""
+
+msgid "Оголошення продавців"
+msgstr ""
+
+msgid "Книга в енциклопедії"
+msgstr ""
+
+msgid "Дозаповнити порожні розділи"
+msgstr ""
+
+msgid "Немає опублікованих оголошень."
+msgstr ""
+
+msgid "Завантаження крилатих фраз…"
+msgstr ""
+
+msgid "Не вдалося завантажити фрази. Спробуйте ще раз."
+msgstr ""
+
+msgid "грн"
+msgstr ""
+
+msgid "ціна договірна"
+msgstr ""
+
+msgid "Пошук книги"
+msgstr ""
+
+msgid "Назва, автор, персонаж або подія…"
+msgstr ""
+
+msgid "Сортування"
+msgstr ""
+
+msgid "За назвою"
+msgstr ""
+
+msgid "Нові"
+msgstr ""
+
+msgid "Знайти"
+msgstr ""
+
+msgid "Скинути"
+msgstr ""
+
+msgid "Книг:"
+msgstr ""
+
+msgid "За цим запитом книг не знайдено."
+msgstr ""
+
+msgid "Каталог ще наповнюється."
+msgstr ""
+
+msgid "Сторінки каталогу"
+msgstr ""
+
+msgid "від"
+msgstr ""
+
+msgid "екранізація"
+msgstr ""
+
+msgid "Сторінка книги →"
+msgstr ""
+
+msgid "Дивитися екранізацію"
+msgstr ""
+
+msgid "Крилаті фрази"
+msgstr ""
+
+msgid "Екранізації"
+msgstr ""
+
+msgid "Оголошення цієї книги"
+msgstr ""
+
+msgid "Зміст"
+msgstr ""
+
+msgid "Крилаті фрази та цитати"
+msgstr ""
+
+msgid "Усі крилаті фрази з книг →"
+msgstr ""
+
+msgid "Екранізації та відео"
+msgstr ""
+
+msgid "Екранізація"
+msgstr ""
+
+msgid "Джерела"
+msgstr ""
+
+msgid "Значення:"
+msgstr ""
+
+msgid "Джерело: Українські Вікіцитати ↗"
+msgstr ""
+
+msgid "Наразі активних оголошень цієї книги немає. Загляньте пізніше — сторінка оновлюється автоматично."
+msgstr ""
+
+msgid "Інші книги автора"
+msgstr ""
+
+msgid "Схожі книги"
+msgstr ""
+
+msgid "Крилаті фрази ще не додані до енциклопедії."
+msgstr ""
+
+msgid "Некоректний запит."
+msgstr ""
+
+msgid "Некоректний запис книги."
+msgstr ""
+
+msgid "Записи не належать одній книзі."
+msgstr ""
+
+msgid "Для цієї книги крилатих фраз поки немає."
+msgstr ""
+
+msgid "Дивитись кіно"
+msgstr ""
+
+msgid "енциклопедична сторінка: опис, сюжет, цитати, екранізації"
+msgstr ""
+
+msgid "та ще %d пропозицій"
+msgstr ""
+
+msgid "Книжкова енциклопедія BookMarket для WordPress та HivePress."
+msgstr ""

@@ -4,9 +4,11 @@ if (!defined('ABSPATH')) { exit; }
 /** UA Project Manager Pay Box bridge. No Freemius SDK or private keys are bundled. */
 final class UABE_PayBox {
     const SERVICE_SLUG = 'ua-book-encyclopedia';
+    private static $initialized = false;
 
     public static function init() {
-        // Called from plugins_loaded after all active plugins have loaded their classes.
+        if (self::$initialized) { return; }
+        self::$initialized = true;
         self::register_service();
     }
 

@@ -128,3 +128,9 @@
 .uabe-phrase-loading,.uabe-phrase-error{margin:12px 0;padding:10px 12px;border-radius:8px;background:var(--uabe-soft);color:var(--uabe-muted)}
 .uabe-phrase-error{color:#b42318}
 .uabe-phrase-list{margin:12px 0 0}
+
+/* Простий список оголошень на сторінці книги */
+.uabe-listings-simple{list-style:none;margin:.5em 0 0;padding:0}
+.uabe-listings-simple li{padding:.55em 0;border-bottom:1px solid var(--uabe-line)}
+.uabe-listings-simple li:last-child{border-bottom:0}
+.uabe-listings-simple a{text-decoration:underline;font-weight:500}
