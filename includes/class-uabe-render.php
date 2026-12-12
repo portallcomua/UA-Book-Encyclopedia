@@ -16,6 +16,8 @@ final class UABE_Render {
 
     public static function init() {
         add_action('init', array(__CLASS__, 'shortcodes'));
+        add_action('wp_ajax_uabe_phrase_panel', array(__CLASS__, 'ajax_phrase_panel'));
+        add_action('wp_ajax_nopriv_uabe_phrase_panel', array(__CLASS__, 'ajax_phrase_panel'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'assets'));
         add_filter('the_content', array(__CLASS__, 'single_content'), 30);
         add_filter('the_content', array(__CLASS__, 'listing_content'), 31);
@@ -33,6 +35,12 @@ final class UABE_Render {
     public static function assets() {
         wp_register_style('uabe-public', UABE_URL . 'assets/css/public.css', array(), UABE_VERSION);
         wp_register_script('uabe-public', UABE_URL . 'assets/js/public.js', array(), UABE_VERSION, true);
+        wp_localize_script('uabe-public', 'UABEPublic', array(
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'nonce'   => wp_create_nonce('uabe_phrase_panel'),
+            'loading' => 'Завантаження крилатих фраз…',
+            'error'   => 'Не вдалося завантажити фрази. Спробуйте ще раз.',
+        ));
         if (is_singular(UABE_Core::CPT) || is_tax(array(UABE_Core::TAX_AUTHOR, UABE_Core::TAX_THEME, UABE_Core::TAX_CHARACTER))) {
             wp_enqueue_style('uabe-public');
             wp_enqueue_script('uabe-public');
@@ -383,8 +391,6 @@ final class UABE_Render {
             'order'=>'ASC',
             'meta_query'=>array(array('key'=>'_uabe_phrases','compare'=>'EXISTS')),
         ));
-
-        // Один розділ на назву й автора, навіть якщо записи книги дублюються.
         $groups = array();
         foreach ($ids as $id) {
             $raw = get_post_meta($id, '_uabe_phrases', true);
@@ -393,119 +399,110 @@ final class UABE_Render {
             if ($title_key === '') { $title_key = UABE_Core::normalize(get_the_title($id)); }
             $author_key = (string)get_post_meta($id, '_uabe_author_key', true);
             if ($author_key === '') { $author_key = UABE_Core::normalize($author); }
-            // Group by the complete normalized author name, not surname alone.
             $group_key = $title_key . '|' . $author_key;
+            $has_phrase = false;
+            foreach (is_array($raw) ? $raw : array() as $phrase) {
+                if (is_array($phrase) && !empty($phrase['text']) && trim((string)$phrase['text']) !== '') { $has_phrase = true; break; }
+            }
+            if (!$has_phrase) { continue; }
+            if (!isset($groups[$group_key])) {
+                $groups[$group_key] = array('title'=>get_the_title($id),'author'=>$author,'book_ids'=>array());
+            }
+            $groups[$group_key]['book_ids'][] = (int)$id;
+            if ($groups[$group_key]['author'] === '' && $author !== '') { $groups[$group_key]['author'] = $author; }
+        }
+        $h = '<div class="uabe uabe-phrases">';
+        foreach ($groups as $group) {
+            $book_ids = array_values(array_unique(array_map('absint', $group['book_ids'])));
+            if (!$book_ids) { continue; }
+            $panel_id = 'uabe-phrase-panel-' . $book_ids[0];
+            $label = $group['title'] . ($group['author'] !== '' ? ' — ' . $group['author'] : '');
+            $h .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '" data-book-ids="' . esc_attr(implode(',', $book_ids)) . '">' . esc_html($label) . '<span class="uabe-phrase-chevron" aria-hidden="true">＋</span></button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden aria-live="polite"></div></section>';
+        }
+        if (!$groups) { $h .= '<p class="uabe-empty">Крилаті фрази ще не додані до енциклопедії.</p>'; }
+        return $h . '</div>';
+    }
 
-            $phrases = array();
-            $seen = array();
+    /** AJAX: завантажує вміст конкретної книги лише після відкривання її назви. */
+    public static function ajax_phrase_panel() {
+        check_ajax_referer('uabe_phrase_panel', 'nonce');
+        $raw_ids = isset($_POST['book_ids']) ? sanitize_text_field(wp_unslash($_POST['book_ids'])) : '';
+        $ids = array_values(array_unique(array_filter(array_map('absint', explode(',', $raw_ids)))));
+        if (!$ids || count($ids) > 100) { wp_send_json_error(array('message'=>'Некоректний запит.'), 400); }
+        $first = get_post($ids[0]);
+        if (!$first || $first->post_type !== UABE_Core::CPT || $first->post_status !== 'publish') { wp_send_json_error(array('message'=>'Книгу не знайдено.'), 404); }
+        $title_key = (string)get_post_meta($ids[0], '_uabe_title_key', true);
+        if ($title_key === '') { $title_key = UABE_Core::normalize(get_the_title($ids[0])); }
+        $author_key = (string)get_post_meta($ids[0], '_uabe_author_key', true);
+        if ($author_key === '') { $author_key = UABE_Core::normalize((string)get_post_meta($ids[0], '_uabe_author', true)); }
+        foreach ($ids as $id) {
+            if (get_post_type($id) !== UABE_Core::CPT || get_post_status($id) !== 'publish') { wp_send_json_error(array('message'=>'Некоректний запис книги.'), 400); }
+            $tk = (string)get_post_meta($id, '_uabe_title_key', true);
+            if ($tk === '') { $tk = UABE_Core::normalize(get_the_title($id)); }
+            $ak = (string)get_post_meta($id, '_uabe_author_key', true);
+            if ($ak === '') { $ak = UABE_Core::normalize((string)get_post_meta($id, '_uabe_author', true)); }
+            if ($tk !== $title_key || $ak !== $author_key) { wp_send_json_error(array('message'=>'Записи не належать одній книзі.'), 400); }
+        }
+        wp_send_json_success(array('html'=>self::phrase_panel_html($ids)));
+    }
+
+    private static function phrase_panel_html($book_ids) {
+        $title = get_the_title($book_ids[0]);
+        $author = trim((string)get_post_meta($book_ids[0], '_uabe_author', true));
+        $phrases = array(); $seen = array(); $film = null; $listing_map = array();
+        foreach ($book_ids as $book_id) {
+            $raw = get_post_meta($book_id, '_uabe_phrases', true);
             foreach (is_array($raw) ? $raw : array() as $phrase) {
                 if (!is_array($phrase) || empty($phrase['text'])) { continue; }
                 $line = UABE_Core::utrim(wp_strip_all_tags((string)$phrase['text']));
                 $key = UABE_Core::normalize($line);
                 if ($line === '' || $key === '' || isset($seen[$key])) { continue; }
-                $seen[$key] = true;
-                $phrases[] = $line;
+                $seen[$key] = true; $phrases[] = $line;
             }
-            if (!$phrases) { continue; }
-
-            if (!isset($groups[$group_key])) {
-                $groups[$group_key] = array(
-                    'title'=>get_the_title($id),
-                    'author'=>$author,
-                    'book_ids'=>array(),
-                    'phrases'=>array(),
-                    'phrase_keys'=>array(),
-                    'film'=>null,
-                );
-            }
-            $groups[$group_key]['book_ids'][] = (int)$id;
-            foreach ($phrases as $line) {
-                $key = UABE_Core::normalize($line);
-                if (!isset($groups[$group_key]['phrase_keys'][$key])) {
-                    $groups[$group_key]['phrase_keys'][$key] = true;
-                    $groups[$group_key]['phrases'][] = $line;
-                }
-            }
-            if ($groups[$group_key]['author'] === '' && $author !== '') {
-                $groups[$group_key]['author'] = $author;
-            }
-            if (!$groups[$group_key]['film']) {
-                $films = get_post_meta($id, '_uabe_films', true);
-                foreach (is_array($films) ? $films : array() as $film) {
-                    if (!empty($film['url']) && wp_http_validate_url($film['url'])) {
-                        $groups[$group_key]['film'] = array(
-                            'title'=>!empty($film['title']) ? $film['title'] : 'Дивитись кіно',
-                            'url'=>$film['url'],
-                        );
+            foreach (self::listings($book_id) as $listing) { $listing_map[(int)$listing['id']] = $listing; }
+            if (!$film) {
+                $films = get_post_meta($book_id, '_uabe_films', true);
+                foreach (is_array($films) ? $films : array() as $item) {
+                    if (!empty($item['url']) && wp_http_validate_url($item['url'])) {
+                        $film = array('title'=>!empty($item['title']) ? $item['title'] : 'Дивитись кіно','url'=>$item['url']);
                         break;
                     }
                 }
             }
         }
-
-        $h = '<div class="uabe uabe-phrases">';
-        foreach ($groups as $group) {
-            $book_ids = array_values(array_unique(array_map('absint', $group['book_ids'])));
-            if (!$group['phrases'] || !$book_ids) { continue; }
-            $panel_id = 'uabe-phrase-panel-' . $book_ids[0];
-            $label = $group['title'] . ($group['author'] !== '' ? ' — ' . $group['author'] : '');
-            $h .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '">' . esc_html($label) . '</button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden>';
-            $h .= '<ul class="uabe-list uabe-phrase-list">';
-            foreach ($group['phrases'] as $line) { $h .= '<li>' . esc_html($line) . '</li>'; }
-            $h .= '</ul>';
-
-            // Об'єднуємо оголошення, прив'язані до будь-якого дубліката книги.
-            $listing_map = array();
-            foreach ($book_ids as $book_id) {
-                foreach (self::listings($book_id) as $listing) {
-                    $listing_map[(int)$listing['id']] = $listing;
-                }
+        if (!$phrases) { return '<p class="uabe-empty">Для цієї книги крилатих фраз поки немає.</p>'; }
+        $settings = UABE_Core::settings();
+        $listing_type = sanitize_key($settings['listing_post_type']);
+        if ($listing_type && post_type_exists($listing_type)) {
+            $linked_ids = get_posts(array('post_type'=>$listing_type,'post_status'=>'publish','numberposts'=>-1,'fields'=>'ids',
+                'meta_query'=>array(array('key'=>'_uabe_book_id','value'=>$book_ids,'compare'=>'IN','type'=>'NUMERIC'))));
+            foreach ($linked_ids as $listing_id) {
+                if (isset($listing_map[$listing_id])) { continue; }
+                $price = self::listing_price($listing_id);
+                $listing_map[$listing_id] = array('id'=>(int)$listing_id,'title'=>get_the_title($listing_id),'url'=>get_permalink($listing_id),'price'=>$price['text'],'value'=>$price['value']);
             }
-            $settings = UABE_Core::settings();
-            $listing_type = sanitize_key($settings['listing_post_type']);
-            if ($listing_type && post_type_exists($listing_type)) {
-                $linked_ids = get_posts(array(
-                    'post_type'=>$listing_type,
-                    'post_status'=>'publish',
-                    'numberposts'=>-1,
-                    'fields'=>'ids',
-                    'meta_query'=>array(array('key'=>'_uabe_book_id','value'=>$book_ids,'compare'=>'IN','type'=>'NUMERIC')),
-                ));
-                foreach ($linked_ids as $listing_id) {
-                    if (isset($listing_map[$listing_id])) { continue; }
-                    $price = self::listing_price($listing_id);
-                    $listing_map[$listing_id] = array(
-                        'id'=>(int)$listing_id,
-                        'title'=>get_the_title($listing_id),
-                        'url'=>get_permalink($listing_id),
-                        'price'=>$price['text'],
-                        'value'=>$price['value'],
-                    );
-                }
-            }
-            $listings = array_values($listing_map);
-            usort($listings, function ($a, $b) {
-                if ($a['value'] === null) { return 1; }
-                if ($b['value'] === null) { return -1; }
-                return $a['value'] <=> $b['value'];
-            });
-            if ($listings) {
-                $h .= '<ul class="uabe-phrase-listings">';
-                foreach ($listings as $listing) {
-                    $parts = array($group['title']);
-                    if ($group['author'] !== '') { $parts[] = $group['author']; }
-                    $parts[] = !empty($listing['price']) ? $listing['price'] : 'ціна договірна';
-                    $h .= '<li><a href="' . esc_url($listing['url']) . '">' . esc_html(implode(', ', $parts)) . '</a></li>';
-                }
-                $h .= '</ul>';
-            }
-            if (!empty($group['film']['url'])) {
-                $h .= '<div class="uabe-phrase-film"><span>Дивитись кіно</span> <a href="' . esc_url($group['film']['url']) . '" target="_blank" rel="noopener noreferrer">' . esc_html($group['film']['title']) . '</a></div>';
-            }
-            $h .= '</div></section>';
         }
-        if (!$groups) { $h .= '<p class="uabe-empty">Крилаті фрази ще не додані до енциклопедії.</p>'; }
-        return $h . '</div>';
+        $listings = array_values($listing_map);
+        usort($listings, function ($a, $b) {
+            if ($a['value'] === null) { return 1; }
+            if ($b['value'] === null) { return -1; }
+            return $a['value'] <=> $b['value'];
+        });
+        $h = '<ul class="uabe-list uabe-phrase-list">';
+        foreach ($phrases as $line) { $h .= '<li>' . esc_html($line) . '</li>'; }
+        $h .= '</ul>';
+        if ($listings) {
+            $h .= '<ul class="uabe-phrase-listings">';
+            foreach ($listings as $listing) {
+                $parts = array($title);
+                if ($author !== '') { $parts[] = $author; }
+                $parts[] = !empty($listing['price']) ? $listing['price'] : 'ціна договірна';
+                $h .= '<li><a href="' . esc_url($listing['url']) . '">' . esc_html(implode(', ', $parts)) . '</a></li>';
+            }
+            $h .= '</ul>';
+        }
+        if ($film) { $h .= '<div class="uabe-phrase-film"><span>Дивитись кіно</span> <a href="' . esc_url($film['url']) . '" target="_blank" rel="noopener noreferrer">' . esc_html($film['title']) . '</a></div>'; }
+        return $h;
     }
 
     /* ---------------- Перелінковка з оголошення на книгу ---------------- */
