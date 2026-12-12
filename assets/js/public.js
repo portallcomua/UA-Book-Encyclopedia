@@ -2,28 +2,59 @@
   'use strict';
   function ready(fn) { if (document.readyState !== 'loading') { fn(); } else { document.addEventListener('DOMContentLoaded', fn); } }
   ready(function () {
-    // Акордеон крилатих фраз
-    document.querySelectorAll('.uabe-phrase-toggle').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var panel = btn.nextElementSibling, open = btn.getAttribute('aria-expanded') === 'true';
-        btn.setAttribute('aria-expanded', open ? 'false' : 'true');
-        if (panel) { panel.hidden = open; }
+    // AJAX-акордеон: вміст книги завантажується тільки після натискання на назву.
+    document.addEventListener('click', function (event) {
+      var btn = event.target.closest('.uabe-phrase-toggle');
+      if (!btn) { return; }
+      var panel = document.getElementById(btn.getAttribute('aria-controls'));
+      if (!panel) { return; }
+      var opening = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      var mark = btn.querySelector('.uabe-phrase-chevron');
+      if (!opening) {
+        panel.hidden = true;
+        if (mark) { mark.textContent = '＋'; }
+        return;
+      }
+      panel.hidden = false;
+      if (mark) { mark.textContent = '−'; }
+      if (panel.dataset.loaded === '1' || panel.dataset.loading === '1') { return; }
+      panel.dataset.loading = '1';
+      panel.innerHTML = '<p class="uabe-phrase-loading">' + ((window.UABEPublic && UABEPublic.loading) || 'Завантаження…') + '</p>';
+      var data = new FormData();
+      data.append('action', 'uabe_phrase_panel');
+      data.append('nonce', (window.UABEPublic && UABEPublic.nonce) || '');
+      data.append('book_ids', btn.getAttribute('data-book-ids') || '');
+      fetch((window.UABEPublic && UABEPublic.ajaxUrl) || '/wp-admin/admin-ajax.php', {
+        method: 'POST', credentials: 'same-origin', body: data
+      }).then(function (response) {
+        if (!response.ok) { throw new Error('HTTP ' + response.status); }
+        return response.json();
+      }).then(function (result) {
+        if (!result || !result.success || !result.data || typeof result.data.html !== 'string') { throw new Error('Invalid response'); }
+        panel.innerHTML = result.data.html;
+        panel.dataset.loaded = '1';
+      }).catch(function () {
+        panel.innerHTML = '<p class="uabe-phrase-error">' + ((window.UABEPublic && UABEPublic.error) || 'Не вдалося завантажити. Натисніть, щоб повторити.') + '</p>';
+      }).finally(function () {
+        delete panel.dataset.loading;
       });
     });
-    // Фільтр фраз
+
+    // Фільтр: знаходить назви книг, а вміст не завантажує завчасно.
     var f = document.querySelector('.uabe-phrase-filter');
     if (f) {
       f.addEventListener('input', function () {
         var q = f.value.trim().toLowerCase();
-        document.querySelectorAll('.uabe-phrase-book').forEach(function (b) {
-          var hit = !q || b.textContent.toLowerCase().indexOf(q) !== -1;
-          b.style.display = hit ? '' : 'none';
-          var btn = b.querySelector('.uabe-phrase-toggle'), panel = b.querySelector('.uabe-phrase-panel');
-          if (q && hit && btn && panel) { btn.setAttribute('aria-expanded', 'true'); panel.hidden = false; }
+        document.querySelectorAll('.uabe-phrase-book').forEach(function (book) {
+          var btn = book.querySelector('.uabe-phrase-toggle');
+          var hit = !q || (btn && btn.textContent.toLowerCase().indexOf(q) !== -1);
+          book.style.display = hit ? '' : 'none';
         });
       });
     }
-    // Підсвічування активного пункту змісту
+
+    // Підсвічування активного пункту змісту.
     var links = document.querySelectorAll('.uabe-toc a');
     if (links.length && 'IntersectionObserver' in window) {
       var map = {};
