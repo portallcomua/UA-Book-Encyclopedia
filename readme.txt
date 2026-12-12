@@ -4,7 +4,7 @@ Tags: books, encyclopedia, hivepress, bookmarket, quotes
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.3.9
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,6 +32,10 @@ Shortcodes: [ua_book_catalog], [ua_book_grid], [ua_winged_phrases], [ua_book_lin
 3. За бажання — вставте AI-ключ і натисніть «Дозаповнити часткові».
 
 == Changelog ==
+= 1.4.0 =
+* Крилаті фрази тепер відкриваються справжнім AJAX-запитом після натискання на назву книги; початковий список містить лише назви й авторів.
+* AJAX-відповідь об'єднує фрази, оголошення всіх дублікатів книги з цінами та посилання на знайдену екранізацію.
+* Посилено WP-Cron чергу: атомарне блокування пакетів, відновлення завислих завдань, перезапуск відсутніх/прострочених cron-подій і фіксація помилок окремої книги.
 = 1.3.9 =
 * Виправлено: безкоштовна AI-генерація з власним Gemini/OpenAI-сумісним endpoint працює і у WP.org редакції без PRO.
 * Вилучено Pollinations-специфічні поля з універсального free-tier запиту, щоб не передавати несумісні параметри до Gemini та інших OpenAI-сумісних API.
