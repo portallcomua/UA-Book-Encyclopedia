@@ -120,3 +120,11 @@
 .uabe-phrase-film{display:flex;flex-wrap:wrap;gap:.35em .65em;margin:.7em 0 0;font-size:.88em}
 .uabe-phrase-film span{font-weight:600}
 .uabe-phrase-film a{text-decoration:underline}
+
+/* AJAX-акордеон крилатих фраз */
+.uabe-phrase-toggle{min-height:54px}
+.uabe-phrase-chevron{flex:0 0 auto;font-size:1.2em;line-height:1;color:var(--uabe-muted)}
+.uabe-phrase-panel[hidden]{display:none}
+.uabe-phrase-loading,.uabe-phrase-error{margin:12px 0;padding:10px 12px;border-radius:8px;background:var(--uabe-soft);color:var(--uabe-muted)}
+.uabe-phrase-error{color:#b42318}
+.uabe-phrase-list{margin:12px 0 0}
