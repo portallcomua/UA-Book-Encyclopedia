@@ -18,33 +18,30 @@ final class UABE_PayBox {
 
     public static function register_service() {
         if (!self::manager_available()) { return; }
-        $service = \\UAPM\\PayBox\\UPB_Services::by_slug(self::SERVICE_SLUG);
+        $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
         if (!$service && function_exists('\\UAPM\\PayBox\\upb_register_service')) {
-            \\UAPM\\PayBox\\upb_register_service(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
-                'service_type'=>'license',
-                'description'=>'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
-                'enabled'=>0,
+            \UAPM\PayBox\upb_register_service(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
+                'service_type' => 'license',
+                'description' => 'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
+                'enabled' => 0,
             ));
         }
     }
 
     /**
-     * Resolve the exact service record. If legacy duplicate records share the
-     * same slug, prefer the enabled record that actually grants this site's
-     * whitelist/license instead of the most configured duplicate.
+     * Resolve the exact service record. Prefer the enabled duplicate that
+     * actually grants the current site's whitelist/license.
      */
     public static function service() {
         if (!self::manager_available()) { return null; }
 
-        $email = '';
         $user = wp_get_current_user();
-        if ($user && !empty($user->user_email) && is_email($user->user_email)) {
-            $email = strtolower($user->user_email);
-        }
-        $domain = \\UAPM\\PayBox\\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
+        $email = ($user && !empty($user->user_email) && is_email($user->user_email))
+            ? strtolower($user->user_email) : '';
+        $domain = \UAPM\PayBox\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
         $matches = array();
 
-        foreach ((array) \\UAPM\\PayBox\\UPB_Services::all() as $candidate) {
+        foreach ((array) \UAPM\PayBox\UPB_Services::all() as $candidate) {
             if (!is_array($candidate)
                 || self::SERVICE_SLUG !== ($candidate['slug'] ?? '')
                 || 'license' !== ($candidate['service_type'] ?? 'license')
@@ -55,11 +52,11 @@ final class UABE_PayBox {
 
             $id = (int) $candidate['id'];
             $score = 10;
-            if (\\UAPM\\PayBox\\UPB_Freemius::is_whitelisted($id, $email, $domain)) { $score += 1000; }
-            if ($email && \\UAPM\\PayBox\\UPB_Freemius::is_email_active($id, $email)) { $score += 100; }
-            if ($domain && \\UAPM\\PayBox\\UPB_Freemius::is_domain_active($id, $domain)) { $score += 100; }
+            if (\UAPM\PayBox\UPB_Freemius::is_whitelisted($id, $email, $domain)) { $score += 1000; }
+            if ($email && \UAPM\PayBox\UPB_Freemius::is_email_active($id, $email)) { $score += 100; }
+            if ($domain && \UAPM\PayBox\UPB_Freemius::is_domain_active($id, $domain)) { $score += 100; }
             if (!empty($candidate['freemius_product_id']) && !empty($candidate['freemius_plan_id']) && !empty($candidate['freemius_secret_key'])) { $score += 10; }
-            $matches[] = array('score'=>$score, 'service'=>$candidate);
+            $matches[] = array('score' => $score, 'service' => $candidate);
         }
 
         if ($matches) {
@@ -67,7 +64,7 @@ final class UABE_PayBox {
             return $matches[0]['service'];
         }
 
-        return \\UAPM\\PayBox\\UPB_Services::by_slug(self::SERVICE_SLUG);
+        return \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
     }
 
     public static function is_pro() {
@@ -76,17 +73,19 @@ final class UABE_PayBox {
         if (!$service || empty($service['id']) || empty($service['enabled'])) { return false; }
 
         $user = wp_get_current_user();
-        $email = ($user && !empty($user->user_email) && is_email($user->user_email)) ? $user->user_email : '';
-        $domain = \\UAPM\\PayBox\\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
+        $email = ($user && !empty($user->user_email) && is_email($user->user_email))
+            ? $user->user_email : '';
+        $domain = \UAPM\PayBox\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
 
-        // Whitelist is an explicit PRO grant and must be checked before
-        // regular license lookups, using both the current admin email and site domain.
-        if (\\UAPM\\PayBox\\UPB_Freemius::is_whitelisted((int)$service['id'], $email, $domain)) {
+        // Explicit whitelist grants PRO independently of a Freemius purchase.
+        if (\UAPM\PayBox\UPB_Freemius::is_whitelisted((int) $service['id'], $email, $domain)) {
             return true;
         }
-        if ($email && \\UAPM\\PayBox\\UPB_Freemius::is_email_active((int)$service['id'], $email)) {
+        if ($email && \UAPM\PayBox\UPB_Freemius::is_email_active((int) $service['id'], $email)) {
             return true;
         }
-        return $domain ? (bool)\\UAPM\\PayBox\\UPB_Freemius::is_domain_active((int)$service['id'], $domain) : false;
+        return $domain
+            ? (bool) \UAPM\PayBox\UPB_Freemius::is_domain_active((int) $service['id'], $domain)
+            : false;
     }
 }
