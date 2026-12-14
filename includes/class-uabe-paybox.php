@@ -20,7 +20,7 @@ final class UABE_PayBox {
         if (!self::manager_available()) { return; }
         $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
         if (!$service) {
-            \UAPM\PayBox\upb_register_service(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
+            \UAPM\PayBox\UPB_Services::register(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
                 'service_type' => 'license',
                 'description' => 'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
                 'enabled' => 0,
