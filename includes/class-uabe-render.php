@@ -47,12 +47,27 @@ final class UABE_Render {
         wp_register_style('uabe-public', UABE_URL . 'assets/css/public.css', array(), UABE_VERSION);
         wp_register_script('uabe-public', UABE_URL . 'assets/js/public.js', array(), UABE_VERSION, true);
         wp_localize_script('uabe-public', 'UABEPublic', array(
-            'ajaxUrl' => admin_url('admin-ajax.php'),
-            'nonce'   => wp_create_nonce('uabe_phrase_panel'),
-            'loading' => __('Завантаження крилатих фраз…', 'ua-book-encyclopedia'),
-            'error'   => __('Не вдалося завантажити фрази. Спробуйте ще раз.', 'ua-book-encyclopedia'),
+            'ajaxUrl'    => admin_url('admin-ajax.php'),
+            'nonce'      => wp_create_nonce('uabe_phrase_panel'),
+            'loading'    => __('Завантаження крилатих фраз…', 'ua-book-encyclopedia'),
+            'error'      => __('Не вдалося завантажити фрази. Спробуйте ще раз.', 'ua-book-encyclopedia'),
+            'countLabel' => __('Книг із фразами:', 'ua-book-encyclopedia'),
         ));
-        if (is_singular(UABE_Core::CPT) || is_tax(array(UABE_Core::TAX_AUTHOR, UABE_Core::TAX_THEME, UABE_Core::TAX_CHARACTER))) {
+        $s = UABE_Core::settings();
+        $page_ids = array_filter(array(absint($s['catalog_page_id'] ?? 0), absint($s['phrases_page_id'] ?? 0)));
+        $has_sc = false;
+        if (is_singular()) {
+            $qo = get_queried_object();
+            if ($qo instanceof WP_Post) {
+                $has_sc = has_shortcode($qo->post_content, 'ua_book_catalog')
+                    || has_shortcode($qo->post_content, 'ua_book_grid')
+                    || has_shortcode($qo->post_content, 'ua_winged_phrases');
+            }
+        }
+        if (is_singular(UABE_Core::CPT)
+            || is_tax(array(UABE_Core::TAX_AUTHOR, UABE_Core::TAX_THEME, UABE_Core::TAX_CHARACTER))
+            || ($page_ids && is_page($page_ids))
+            || $has_sc) {
             wp_enqueue_style('uabe-public');
             wp_enqueue_script('uabe-public');
         }
@@ -348,12 +363,21 @@ final class UABE_Render {
         return $h ? '<p class="uabe-terms">' . $h . '</p>' : '';
     }
 
+    private static function quote_source_label($url) {
+        $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+        if (strpos($host, 'uk.wikiquote.org') !== false) { return __('Джерело: Українські Вікіцитати ↗', 'ua-book-encyclopedia'); }
+        if (strpos($host, 'en.wikiquote.org') !== false) { return __('Джерело: English Wikiquote ↗', 'ua-book-encyclopedia'); }
+        if (strpos($host, 'uk.wikipedia.org') !== false) { return __('Джерело: Українська Вікіпедія ↗', 'ua-book-encyclopedia'); }
+        if (strpos($host, 'en.wikipedia.org') !== false) { return __('Джерело: English Wikipedia ↗', 'ua-book-encyclopedia'); }
+        return $host ? sprintf(__('Джерело (%s) ↗', 'ua-book-encyclopedia'), $host) : __('Джерело ↗', 'ua-book-encyclopedia');
+    }
+
     public static function quote_html($p) {
         $h = '<blockquote class="uabe-quote"><p>«' . esc_html(UABE_Core::utrim($p['text'])) . '»</p>';
         if (!empty($p['meaning'])) { $h .= '<p class="uabe-quote-meaning"><strong>' . esc_html__('Значення:', 'ua-book-encyclopedia') . '</strong> ' . esc_html($p['meaning']) . '</p>'; }
         if (!empty($p['context'])) { $h .= '<cite>' . esc_html($p['context']) . '</cite>'; }
         if (!empty($p['source_url']) && wp_http_validate_url($p['source_url'])) {
-            $h .= '<p class="uabe-quote-source"><a href="' . esc_url($p['source_url']) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('Джерело: Українські Вікіцитати ↗', 'ua-book-encyclopedia') . '</a></p>';
+            $h .= '<p class="uabe-quote-source"><a href="' . esc_url($p['source_url']) . '" target="_blank" rel="noopener noreferrer">' . esc_html(self::quote_source_label($p['source_url'])) . '</a></p>';
         }
         return $h . '</blockquote>';
     }
@@ -461,44 +485,66 @@ final class UABE_Render {
             'orderby'        => 'title',
             'order'          => 'ASC',
             'meta_query'     => array(
-                'relation' => 'AND',
                 array('key'=>'_uabe_phrases','compare'=>'EXISTS'),
-                array('key'=>'_uabe_generation_status','value'=>'complete'),
             ),
         ));
         $groups = array();
         foreach ($ids as $id) {
             $raw = get_post_meta($id, '_uabe_phrases', true);
             $author = trim((string)get_post_meta($id, '_uabe_author', true));
+            $title = get_the_title($id);
             $title_key = (string)get_post_meta($id, '_uabe_title_key', true);
-            if ($title_key === '') { $title_key = UABE_Core::normalize(get_the_title($id)); }
+            if ($title_key === '') { $title_key = UABE_Core::normalize($title); }
             $author_key = (string)get_post_meta($id, '_uabe_author_key', true);
             if ($author_key === '') { $author_key = UABE_Core::normalize($author); }
             $group_key = $title_key . '|' . $author_key;
-            $has_phrase = false;
+            $valid_phrases = array();
             foreach (is_array($raw) ? $raw : array() as $phrase) {
-                if (is_array($phrase) && !empty($phrase['text']) && trim((string)$phrase['text']) !== '') { $has_phrase = true; break; }
+                if (!is_array($phrase) || empty($phrase['text'])) { continue; }
+                $txt = UABE_Core::utrim(wp_strip_all_tags((string)$phrase['text']));
+                $pkey = UABE_Core::normalize($txt);
+                if ($txt === '' || $pkey === '') { continue; }
+                $valid_phrases[$pkey] = trim($txt . ' ' . wp_strip_all_tags((string)($phrase['meaning'] ?? '')) . ' ' . wp_strip_all_tags((string)($phrase['context'] ?? '')));
             }
-            if (!$has_phrase) { continue; }
+            if (!$valid_phrases) { continue; }
             if (!isset($groups[$group_key])) {
-                $groups[$group_key] = array('title'=>get_the_title($id),'author'=>$author,'book_ids'=>array());
+                $groups[$group_key] = array('title'=>$title,'author'=>$author,'book_ids'=>array(),'phrase_map'=>array());
             }
             $groups[$group_key]['book_ids'][] = (int)$id;
+            foreach ($valid_phrases as $pkey => $ptext) {
+                if (!isset($groups[$group_key]['phrase_map'][$pkey])) {
+                    $groups[$group_key]['phrase_map'][$pkey] = $ptext;
+                }
+            }
             if ($groups[$group_key]['author'] === '' && $author !== '') { $groups[$group_key]['author'] = $author; }
         }
         $h = '<div class="uabe uabe-phrases">';
-        foreach ($groups as $group) {
-            $book_ids = array_values(array_unique(array_map('absint', $group['book_ids'])));
-            if (!$book_ids) { continue; }
-            $panel_id = 'uabe-phrase-panel-' . $book_ids[0];
-            $label = $group['title'] . ($group['author'] !== '' ? ' — ' . $group['author'] : '');
-            $h .= '<section class="uabe-phrase-book"><button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '" data-book-ids="' . esc_attr(implode(',', $book_ids)) . '">' . esc_html($label) . '<span class="uabe-phrase-chevron" aria-hidden="true">＋</span></button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden aria-live="polite"></div></section>';
+        if ($groups) {
+            $h .= '<div class="uabe-phrase-search-wrap">';
+            $h .= '<label class="screen-reader-text" for="uabe-phrase-filter">' . esc_html__('Пошук крилатої фрази, книги або автора', 'ua-book-encyclopedia') . '</label>';
+            $h .= '<input id="uabe-phrase-filter" class="uabe-phrase-filter" type="search" placeholder="' . esc_attr__('Пошук фрази, назви книги або автора…', 'ua-book-encyclopedia') . '">';
+            $h .= '<span class="uabe-phrase-status" aria-live="polite">' . esc_html__('Книг із фразами:', 'ua-book-encyclopedia') . ' ' . number_format_i18n(count($groups)) . '</span>';
+            $h .= '</div>';
+            foreach ($groups as $group) {
+                $book_ids = array_values(array_unique(array_map('absint', $group['book_ids'])));
+                if (!$book_ids) { continue; }
+                $panel_id = 'uabe-phrase-panel-' . $book_ids[0];
+                $count = count($group['phrase_map']);
+                $search_blob = UABE_Core::normalize($group['title'] . ' ' . $group['author'] . ' ' . implode(' ', $group['phrase_map']));
+                $h .= '<section class="uabe-phrase-book" data-search="' . esc_attr($search_blob) . '">';
+                $h .= '<button class="uabe-phrase-toggle" type="button" aria-expanded="false" aria-controls="' . esc_attr($panel_id) . '" data-book-ids="' . esc_attr(implode(',', $book_ids)) . '">';
+                $h .= '<span>' . esc_html($group['title']) . ($group['author'] !== '' ? ' <small>— ' . esc_html($group['author']) . '</small>' : '') . '</span>';
+                $h .= '<span class="uabe-phrase-meta"><span class="uabe-count" title="' . esc_attr__('Кількість фраз', 'ua-book-encyclopedia') . '">' . number_format_i18n($count) . '</span><span class="uabe-phrase-chevron" aria-hidden="true">＋</span></span>';
+                $h .= '</button><div class="uabe-phrase-panel" id="' . esc_attr($panel_id) . '" hidden aria-live="polite"></div></section>';
+            }
+            $h .= '<p class="uabe-phrase-empty" hidden>' . esc_html__('За цим запитом крилатих фраз або книг не знайдено.', 'ua-book-encyclopedia') . '</p>';
+        } else {
+            $h .= '<p class="uabe-empty">' . esc_html__('Крилаті фрази ще не додані до енциклопедії.', 'ua-book-encyclopedia') . '</p>';
         }
-        if (!$groups) { $h .= '<p class="uabe-empty">' . esc_html__('Крилаті фрази ще не додані до енциклопедії.', 'ua-book-encyclopedia') . '</p>'; }
         return $h . '</div>';
     }
 
-    /** AJAX: повертає лише самі фрази, оголошення («Назва книги / Автор / Ціна») та одне посилання «Дивитись кіно». */
+    /** AJAX: повертає фрази (з поясненням, контекстом та джерелом), оголошення та посилання на книгу/кіно. */
     public static function ajax_phrase_panel() {
         check_ajax_referer('uabe_phrase_panel', 'nonce');
         $raw_ids = isset($_POST['book_ids']) ? sanitize_text_field(wp_unslash($_POST['book_ids'])) : '';
@@ -531,8 +577,22 @@ final class UABE_Render {
                 if (!is_array($phrase) || empty($phrase['text'])) { continue; }
                 $line = UABE_Core::utrim(wp_strip_all_tags((string)$phrase['text']));
                 $key = UABE_Core::normalize($line);
-                if ($line === '' || $key === '' || isset($seen[$key])) { continue; }
-                $seen[$key] = true; $phrases[] = $line;
+                if ($line === '' || $key === '') { continue; }
+                $item = array(
+                    'text'       => $line,
+                    'meaning'    => sanitize_textarea_field((string)($phrase['meaning'] ?? '')),
+                    'context'    => sanitize_text_field((string)($phrase['context'] ?? '')),
+                    'source_url' => !empty($phrase['source_url']) && wp_http_validate_url($phrase['source_url']) ? esc_url_raw($phrase['source_url']) : '',
+                );
+                if (isset($seen[$key])) {
+                    $at = $seen[$key];
+                    foreach (array('meaning','context','source_url') as $f) {
+                        if ($phrases[$at][$f] === '' && $item[$f] !== '') { $phrases[$at][$f] = $item[$f]; }
+                    }
+                    continue;
+                }
+                $seen[$key] = count($phrases);
+                $phrases[] = $item;
             }
             foreach (self::listings($book_id) as $listing) { $listing_map[(int)$listing['id']] = $listing; }
             if ($film_url === '') {
@@ -553,9 +613,9 @@ final class UABE_Render {
             if ($b['value'] === null) { return -1; }
             return $a['value'] <=> $b['value'];
         });
-        $h = '<ul class="uabe-list uabe-phrase-list">';
-        foreach ($phrases as $line) { $h .= '<li>' . esc_html($line) . '</li>'; }
-        $h .= '</ul>';
+        $h = '<div class="uabe-quotes">';
+        foreach ($phrases as $phrase) { $h .= self::quote_html($phrase); }
+        $h .= '</div>';
         if ($listings) {
             $h .= '<ul class="uabe-phrase-listings">';
             foreach ($listings as $listing) {
@@ -564,8 +624,15 @@ final class UABE_Render {
             }
             $h .= '</ul>';
         }
+        $actions = array();
         if ($film_url !== '') {
-            $h .= '<div class="uabe-phrase-film"><a href="' . esc_url($film_url) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('Дивитись кіно', 'ua-book-encyclopedia') . '</a></div>';
+            $actions[] = '<a href="' . esc_url($film_url) . '" target="_blank" rel="noopener noreferrer">▶ ' . esc_html__('Дивитись кіно', 'ua-book-encyclopedia') . '</a>';
+        }
+        if (UABE_Core::is_book_complete($book_ids[0])) {
+            $actions[] = '<a href="' . esc_url(get_permalink($book_ids[0])) . '">' . esc_html__('Сторінка книги →', 'ua-book-encyclopedia') . '</a>';
+        }
+        if ($actions) {
+            $h .= '<div class="uabe-phrase-actions">' . implode(' ', $actions) . '</div>';
         }
         return $h;
     }

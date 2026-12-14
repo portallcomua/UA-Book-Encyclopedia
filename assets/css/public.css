@@ -110,8 +110,14 @@
 @media (max-width:360px){.uabe-catalog{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.uabe *{transition:none!important}}
 
-.uabe-quote-source{margin:.5em 0 0;font-size:.88em}.uabe-quote-source a{text-decoration:underline}.uabe-phrase-listings{margin:1em 0;padding-top:.7em;border-top:1px solid var(--uabe-line)}.uabe-phrase-listings ul{margin:.5em 0;padding-left:1.25em}.uabe-phrase-listings li{margin:.35em 0}
+.uabe-quote-source{margin:.5em 0 0;font-size:.88em}.uabe-quote-source a{text-decoration:underline}
 
+/* Пошук і панель крилатих фраз */
+.uabe-phrase-search-wrap{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:6px}
+.uabe-phrase-search-wrap .uabe-phrase-filter{flex:1 1 280px;margin-bottom:0}
+.uabe-phrase-status{font-size:.9em;color:var(--uabe-muted);white-space:nowrap}
+.uabe-phrase-meta{display:inline-flex;align-items:center;gap:10px;flex:0 0 auto}
+.uabe-phrase-empty{padding:16px;border:1px dashed var(--uabe-line);border-radius:10px;color:var(--uabe-muted);margin:6px 0}
 
 /* Компактний перелік оголошень і фільму на сторінці крилатих фраз */
 .uabe-phrase-listings{list-style:none;margin:.65em 0 0;padding:.55em 0 0;border-top:1px solid var(--uabe-line)}
@@ -120,6 +126,8 @@
 .uabe-phrase-film{display:flex;flex-wrap:wrap;gap:.35em .65em;margin:.7em 0 0;font-size:.88em}
 .uabe-phrase-film span{font-weight:600}
 .uabe-phrase-film a{text-decoration:underline}
+.uabe-phrase-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:.5em;font-size:.9em}
+.uabe-phrase-actions a{text-decoration:underline;font-weight:600}
 
 /* AJAX-акордеон крилатих фраз */
 .uabe-phrase-toggle{min-height:54px}

@@ -20,9 +20,10 @@ final class UABE_Admin {
         add_action('admin_init', array(__CLASS__, 'register_settings'));
         add_action('update_option_' . UABE_Core::OPTION, array(__CLASS__, 'settings_updated'), 10, 3);
         add_action('admin_notices', array(__CLASS__, 'notices'));
-        foreach (array('sync','generate','import_films','generate_all','test_ai','run_batch','check_updates') as $a) {
+        foreach (array('sync','generate','import_films','generate_all','queue_phrases','test_ai','run_batch','check_updates','check_license') as $a) {
             add_action('admin_post_uabe_' . $a, array(__CLASS__, 'action_' . $a));
         }
+        add_action('wp_ajax_uabe_admin_run_batch', array(__CLASS__, 'ajax_admin_run_batch'));
         add_action('add_meta_boxes', array(__CLASS__, 'meta_boxes'));
         add_action('save_post_' . UABE_Core::CPT, array(__CLASS__, 'save_book'), 10, 2);
         add_action('save_post', array(__CLASS__, 'save_listing'), 10, 2);
@@ -59,8 +60,13 @@ final class UABE_Admin {
     }
 
     public static function settings_updated($old, $new, $option) {
-        if (UABE_AI::mode() !== 'none' && (!empty($new['ai_api_key']) || !empty($new['free_ai_api_key']) || !empty($new['free_ai_endpoint']))) {
+        UABE_Core::ensure_pages();
+        if (class_exists('UABE_PayBox')) {
+            UABE_PayBox::clear_cache();
+        }
+        if (UABE_AI::mode() !== 'none') {
             UABE_Core::queue_incomplete_books();
+            UABE_Core::queue_books_without_phrases();
             spawn_cron();
         }
     }
@@ -130,11 +136,12 @@ final class UABE_Admin {
 
     public static function notices() {
         $screen = function_exists('get_current_screen') ? get_current_screen() : null;
-        if (empty($_GET['page']) && empty($_GET['uabe_generated']) && empty($_GET['uabe_generation']) && empty($_GET['uabe_updates']) && (!$screen || $screen->post_type !== UABE_Core::CPT)) { return; }
+        if (empty($_GET['page']) && empty($_GET['uabe_generated']) && empty($_GET['uabe_generation']) && empty($_GET['uabe_updates']) && !isset($_GET['uabe_license']) && (!$screen || $screen->post_type !== UABE_Core::CPT)) { return; }
         $map = array(
             'uabe_synced'  => array('success', __('Синхронізацію виконано. Оброблено оголошень: %d.', 'ua-book-encyclopedia')),
             'uabe_films'   => array('success', __('Імпорт екранізацій: прив’язано нових відео — %d.', 'ua-book-encyclopedia')),
             'uabe_queued'  => array('success', __('Поставлено в чергу книг: %d. Наповнення йде у фоні.', 'ua-book-encyclopedia')),
+            'uabe_phrases_queued' => array('success', __('Поставлено в чергу книг без крилатих фраз: %d.', 'ua-book-encyclopedia')),
             'uabe_batch'   => array('success', __('Оброблено книг зараз: %d.', 'ua-book-encyclopedia')),
         );
         foreach ($map as $k => $m) {
@@ -145,6 +152,13 @@ final class UABE_Admin {
         }
         if (isset($_GET['uabe_updates'])) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Кеш оновлень GitHub очищено. Тепер сторінка «Плагіни» покаже найновіший реліз.', 'ua-book-encyclopedia') . '</p></div>';
+        }
+        if (isset($_GET['uabe_license'])) {
+            $ok = $_GET['uabe_license'] === '1';
+            $msg = $ok
+                ? __('PRO-ліцензію UA Project Manager → Pay Box підтверджено. Незаповнені книги поставлено в чергу.', 'ua-book-encyclopedia')
+                : __('PRO-ліцензію не знайдено або Pay Box хаб недоступний. Перевірте домен/email у білому списку UA Project Manager → Pay Box.', 'ua-book-encyclopedia');
+            printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', $ok ? 'success' : 'warning', esc_html($msg));
         }
         if (isset($_GET['uabe_generated'])) {
             $ok = $_GET['uabe_generated'] === '1';
@@ -164,14 +178,29 @@ final class UABE_Admin {
         $errors   = self::count_statuses(array('error'));
         $needs    = self::count_statuses(array('needs_api_key','needs_editorial_content','no_sources'));
         $mode = UABE_AI::mode();
-        $paybox_ready = class_exists('UABE_PayBox') && UABE_PayBox::is_pro();
+        $paybox_st = class_exists('UABE_PayBox') ? UABE_PayBox::status() : array('active' => false);
+        $paybox_ready = !empty($paybox_st['active']);
         $res = get_option('uabe_last_sync_result', array());
         $fr  = get_option('uabe_last_films_import', array());
         $providers = UABE_AI::providers();
+        $queued_now = UABE_Core::queued_count();
         ?>
         <div class="wrap uabe-admin">
         <h1>📚 UA Book Encyclopedia <small style="font-size:13px;color:#666">v<?php echo esc_html(UABE_VERSION); ?></small></h1>
-        <?php if (UABE_EDITION !== 'wporg') : ?><p class="description"><strong>UA Project Manager Pay Box:</strong> <?php echo $paybox_ready ? esc_html__('PRO-ліцензія активна.', 'ua-book-encyclopedia') : esc_html__('PRO-ліцензія не активна або сервіс не ввімкнений. Перевір сервіс ua-book-encyclopedia у UA Project Manager → Pay Box.', 'ua-book-encyclopedia'); ?></p><?php endif; ?>
+        <?php if (UABE_EDITION !== 'wporg') : ?>
+            <p class="description">
+                <strong>UA Project Manager Pay Box:</strong>
+                <?php if ($paybox_ready) : ?>
+                    <span style="color:#1d7a36;font-weight:600"><?php echo esc_html__('PRO-ліцензія активна', 'ua-book-encyclopedia'); ?></span>
+                    (<?php echo esc_html(($paybox_st['environment'] ?? 'active') . ' · ' . ($paybox_st['method'] ?? 'domain') . (!empty($paybox_st['domain']) ? ' · ' . $paybox_st['domain'] : '')); ?>).
+                <?php else : ?>
+                    <span style="color:#b32d2e;font-weight:600"><?php echo esc_html__('PRO-ліцензія не активна.', 'ua-book-encyclopedia'); ?></span>
+                    <?php echo esc_html(sprintf(__('Домен: %s · сервіс: ua-book-encyclopedia.', 'ua-book-encyclopedia'), $paybox_st['domain'] ?? wp_parse_url(home_url('/'), PHP_URL_HOST))); ?>
+                    <?php if (!empty($paybox_st['error'])) { echo ' (' . esc_html($paybox_st['error']) . ')'; } ?>
+                <?php endif; ?>
+                <a class="button button-small" style="margin-left:8px" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_check_license'), 'uabe_check_license')); ?>"><?php echo esc_html__('Перевірити PRO-ліцензію зараз', 'ua-book-encyclopedia'); ?></a>
+            </p>
+        <?php endif; ?>
         <?php if (!empty($s['last_error'])) : ?><div class="notice notice-error"><p><?php echo esc_html($s['last_error']); ?></p></div><?php endif; ?>
 
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0">
@@ -197,11 +226,13 @@ final class UABE_Admin {
             <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_import_films'), 'uabe_import_films')); ?>">🎬 <?php echo esc_html__('Імпортувати екранізації з /films/', 'ua-book-encyclopedia'); ?></a>
             <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all'), 'uabe_generate_all')); ?>">📝 <?php echo esc_html__('Наповнити нові книги', 'ua-book-encyclopedia'); ?></a>
             <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_generate_all&partial=1'), 'uabe_generate_all')); ?>">✨ <?php echo esc_html__('Дозаповнити всі незаповнені книги', 'ua-book-encyclopedia'); ?></a>
-            <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_run_batch'), 'uabe_run_batch')); ?>">▶ <?php echo esc_html__('Обробити чергу зараз', 'ua-book-encyclopedia'); ?></a>
+            <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_queue_phrases'), 'uabe_queue_phrases')); ?>">💬 <?php echo esc_html__('Дозібрати крилаті фрази', 'ua-book-encyclopedia'); ?></a>
+            <a class="button" id="uabe-run-batch-btn" data-nonce="<?php echo esc_attr(wp_create_nonce('uabe_admin_run_batch')); ?>" data-queued="<?php echo absint($queued_now); ?>" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_run_batch'), 'uabe_run_batch')); ?>">▶ <?php echo esc_html__('Обробити чергу зараз', 'ua-book-encyclopedia'); ?></a>
             <?php if (UABE_EDITION !== 'wporg') : ?>
                 <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=uabe_check_updates'), 'uabe_check_updates')); ?>">⬆ <?php echo esc_html__('Перевірити оновлення PRO', 'ua-book-encyclopedia'); ?></a>
             <?php endif; ?>
         </p>
+        <div id="uabe-batch-progress" style="display:none;margin:8px 0 12px;padding:10px 14px;background:#fff;border:1px solid #c3c4c7;border-left:4px solid #0057b7;max-width:720px"></div>
         <p class="description">
             <?php echo esc_html__('Остання синхронізація:', 'ua-book-encyclopedia'); ?> <?php echo !empty($s['last_sync']) ? esc_html(wp_date('d.m.Y H:i', $s['last_sync'])) : esc_html__('ще не виконувалась', 'ua-book-encyclopedia'); ?>.
             <?php if ($res) { echo esc_html(sprintf(__('Оголошень: %d, нових книг: %d.', 'ua-book-encyclopedia'), $res['processed'] ?? 0, $res['created'] ?? 0)); } ?>
@@ -291,7 +322,42 @@ final class UABE_Admin {
         <p><?php echo esc_html__('Сторінки:', 'ua-book-encyclopedia'); ?> <a href="<?php echo esc_url(home_url('/encyclopedia/')); ?>" target="_blank">/encyclopedia/</a> · <a href="<?php echo esc_url(home_url('/winged-phrases/')); ?>" target="_blank">/winged-phrases/</a> · <code>/book/назва/</code> · <code>/book-author/…</code> · <code>/book-theme/…</code></p>
         </div>
         <script>
-        (function(){var p=document.getElementById('uabe-provider');if(!p)return;var ep=document.querySelector('input[name="<?php echo $o; ?>[ai_endpoint]"]');function u(){var o=p.options[p.selectedIndex];if(ep)ep.placeholder=o.getAttribute('data-endpoint')||'https://…/v1/chat/completions';}p.addEventListener('change',u);u();})();
+        (function(){
+            var p=document.getElementById('uabe-provider');
+            if(p){var ep=document.querySelector('input[name="<?php echo $o; ?>[ai_endpoint]"]');function u(){var o=p.options[p.selectedIndex];if(ep)ep.placeholder=o.getAttribute('data-endpoint')||'https://…/v1/chat/completions';}p.addEventListener('change',u);u();}
+            var btn=document.getElementById('uabe-run-batch-btn'), box=document.getElementById('uabe-batch-progress');
+            if(!btn||!box||!window.fetch||!window.FormData)return;
+            var running=false, totalDone=0;
+            function step(){
+                var fd=new FormData();
+                fd.append('action','uabe_admin_run_batch');
+                fd.append('nonce',btn.getAttribute('data-nonce')||'');
+                fetch(window.ajaxurl||'<?php echo esc_js(admin_url('admin-ajax.php')); ?>',{method:'POST',credentials:'same-origin',body:fd})
+                .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+                .then(function(res){
+                    if(!res||!res.success||!res.data)throw new Error('Invalid');
+                    totalDone+=parseInt(res.data.processed||0,10);
+                    var rem=parseInt(res.data.remaining||0,10);
+                    box.style.display='block';
+                    box.textContent='Оброблено в цій сесії: '+totalDone+' · залишилось у черзі: '+rem+(rem>0?' (продовжуємо…)':' — чергу завершено! Оновлюємо сторінку…');
+                    if(rem>0 && parseInt(res.data.processed||0,10)>0){ setTimeout(step, 350); }
+                    else { running=false; btn.classList.remove('disabled'); setTimeout(function(){location.reload();}, 900); }
+                })
+                .catch(function(err){
+                    running=false; btn.classList.remove('disabled');
+                    box.style.display='block';
+                    box.textContent='Покрокова обробка зупинилась ('+err.message+'). Оброблено: '+totalDone+'. Натисніть ще раз або дочекайтесь фонової черги.';
+                });
+            }
+            btn.addEventListener('click', function(e){
+                e.preventDefault();
+                if(running)return;
+                running=true; btn.classList.add('disabled');
+                box.style.display='block';
+                box.textContent='Запуск обробки черги (поетапно без таймауту)…';
+                step();
+            });
+        })();
         </script>
         <?php
     }
@@ -309,11 +375,42 @@ final class UABE_Admin {
         self::back(array('uabe_queued'=>$n));
     }
 
+    public static function action_queue_phrases() {
+        self::guard('uabe_queue_phrases');
+        $n = UABE_Core::queue_books_without_phrases();
+        spawn_cron();
+        self::back(array('uabe_phrases_queued'=>$n));
+    }
+
+    public static function action_check_license() {
+        self::guard('uabe_check_license');
+        $ok = false;
+        if (class_exists('UABE_PayBox')) {
+            UABE_PayBox::clear_cache();
+            $ok = UABE_PayBox::is_pro(true);
+            if ($ok) {
+                UABE_Core::queue_incomplete_books();
+                UABE_Core::queue_books_without_phrases();
+                spawn_cron();
+            }
+        }
+        self::back(array('uabe_license' => $ok ? '1' : '0'));
+    }
+
     public static function action_run_batch() {
         self::guard('uabe_run_batch');
         UABE_Core::clear_batch_lock();
         $n = UABE_Core::generate_batch();
         self::back(array('uabe_batch'=>$n));
+    }
+
+    public static function ajax_admin_run_batch() {
+        if (!current_user_can('manage_options')) { wp_send_json_error(array('message' => __('Недостатньо прав.', 'ua-book-encyclopedia')), 403); }
+        check_ajax_referer('uabe_admin_run_batch', 'nonce');
+        UABE_Core::clear_batch_lock();
+        $n = UABE_Core::generate_batch();
+        $remaining = UABE_Core::queued_count();
+        wp_send_json_success(array('processed' => (int)$n, 'remaining' => (int)$remaining));
     }
 
     public static function action_check_updates() {

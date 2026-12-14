@@ -66,10 +66,22 @@ final class UABE_Sources {
 
     /** Чи стосується знайдена назва нашої книги. */
     public static function title_matches($found, $wanted) {
-        $f = UABE_Core::normalize(preg_replace('/\s*\([^)]*\)\s*/u', ' ', (string)$found));
-        $w = UABE_Core::normalize($wanted);
+        $clean_found = preg_replace('/\s*\([^)]*\)\s*/u', ' ', (string)$found);
+        $clean_found = UABE_Core::utrim($clean_found);
+        $f = UABE_Core::normalize($clean_found);
+        $w = UABE_Core::normalize(UABE_Core::utrim((string)$wanted));
         if ($f === '' || $w === '') { return false; }
-        return $f === $w || ($w !== '' && strpos($f, $w) === 0) || (mb_strlen($w) >= 5 && strpos($f, $w) !== false);
+        if ($f === $w || strpos($f, $w) === 0 || (mb_strlen($w) >= 5 && strpos($f, $w) !== false)) {
+            return true;
+        }
+        $base = preg_split('/\s*[:—–]\s*/u', $clean_found, 2);
+        if (!empty($base[0])) {
+            $fb = UABE_Core::normalize($base[0]);
+            if ($fb !== '' && ($fb === $w || (mb_strlen($w) >= 5 && strpos($fb, $w) !== false))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Вікіпедія (uk або en): вступ, розділи та цитати. */
@@ -243,9 +255,11 @@ final class UABE_Sources {
         foreach ((array)$lines as $i => $line) {
             $line = trim((string)$line);
             if ($line === '' || preg_match('/^=+/', $line)) { continue; }
+            $line = trim((string)preg_replace('/^[*#:;•\-]+\s*/u', '', $line));
+            if ($line === '') { continue; }
             $text = '';
             if (preg_match('/[«“"]([^»”"]{18,380})[»”"]/u', $line, $m)) { $text = $m[1]; }
-            elseif (mb_strlen($line) >= 24 && mb_strlen($line) <= 360 && !preg_match('/^(див\.|джерела|посилання|примітки|see also|references|external links|sources)/iu', $line)) { $text = $line; }
+            elseif (mb_strlen($line) >= 20 && mb_strlen($line) <= 360 && !preg_match('/^(див\.|джерела|посилання|примітки|категорія|see also|references|external links|sources)/iu', $line)) { $text = $line; }
             if ($text === '') { continue; }
             $ctx = '';
             if (!empty($lines[$i + 1]) && preg_match('/^\s*[—–-]\s*(.{3,160})$/u', trim((string)$lines[$i + 1]), $cm)) { $ctx = $cm[1]; }

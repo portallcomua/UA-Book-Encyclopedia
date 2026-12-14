@@ -1,17 +1,28 @@
 (function () {
   'use strict';
-  function ready(fn) { if (document.readyState !== 'loading') { fn(); } else { document.addEventListener('DOMContentLoaded', fn); } }
+  function ready(fn) {
+    if (document.readyState !== 'loading') { fn(); }
+    else { document.addEventListener('DOMContentLoaded', fn); }
+  }
+  function normQuery(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/[«»"“”„'’ʼ`.,:;!?—–\-()\[\]]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
   ready(function () {
-    // AJAX-акордеон: вміст книги завантажується тільки після натискання на назву.
-    document.addEventListener('click', function (event) {
-      var btn = event.target.closest('.uabe-phrase-toggle');
+    // Делегування кліку: підвантаження крилатих фраз AJAX-ом лише при відкритті книги.
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest('.uabe-phrase-toggle');
       if (!btn) { return; }
-      var panel = document.getElementById(btn.getAttribute('aria-controls'));
+      var panelId = btn.getAttribute('aria-controls');
+      var panel = panelId ? document.getElementById(panelId) : null;
       if (!panel) { return; }
-      var opening = btn.getAttribute('aria-expanded') !== 'true';
-      btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      var expanded = btn.getAttribute('aria-expanded') === 'true';
       var mark = btn.querySelector('.uabe-phrase-chevron');
-      if (!opening) {
+      btn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+      if (expanded) {
         panel.hidden = true;
         if (mark) { mark.textContent = '＋'; }
         return;
@@ -41,24 +52,46 @@
       });
     });
 
-    // Фільтр: знаходить назви книг, а вміст не завантажує завчасно.
-    var f = document.querySelector('.uabe-phrase-filter');
-    if (f) {
-      f.addEventListener('input', function () {
-        var q = f.value.trim().toLowerCase();
-        document.querySelectorAll('.uabe-phrase-book').forEach(function (book) {
-          var btn = book.querySelector('.uabe-phrase-toggle');
-          var hit = !q || (btn && btn.textContent.toLowerCase().indexOf(q) !== -1);
+    // Пошук на сторінці крилатих фраз: шукає по самій фразі, значенню, контексту, назві книги та автору.
+    var filterInput = document.querySelector('.uabe-phrase-filter');
+    if (filterInput) {
+      var statusEl = document.querySelector('.uabe-phrase-status');
+      var emptyEl = document.querySelector('.uabe-phrase-empty');
+      var books = Array.prototype.slice.call(document.querySelectorAll('.uabe-phrase-book'));
+      var applyFilter = function () {
+        var q = normQuery(filterInput.value);
+        var tokens = q ? q.split(' ') : [];
+        var visible = 0;
+        books.forEach(function (book) {
+          var hay = book.getAttribute('data-search');
+          if (!hay) {
+            var btn = book.querySelector('.uabe-phrase-toggle');
+            hay = normQuery(btn ? btn.textContent : book.textContent);
+          }
+          var hit = !tokens.length || tokens.every(function (t) { return hay.indexOf(t) !== -1; });
           book.style.display = hit ? '' : 'none';
+          if (hit) { visible++; }
         });
-      });
+        if (statusEl) {
+          var label = (window.UABEPublic && UABEPublic.countLabel) || 'Книг із фразами:';
+          statusEl.textContent = label + ' ' + visible;
+        }
+        if (emptyEl) {
+          emptyEl.hidden = visible > 0 || books.length === 0;
+        }
+      };
+      filterInput.addEventListener('input', applyFilter);
+      filterInput.addEventListener('search', applyFilter);
     }
 
     // Підсвічування активного пункту змісту.
     var links = document.querySelectorAll('.uabe-toc a');
     if (links.length && 'IntersectionObserver' in window) {
       var map = {};
-      links.forEach(function (a) { map[a.getAttribute('href').slice(1)] = a; });
+      links.forEach(function (a) {
+        var href = a.getAttribute('href') || '';
+        if (href.charAt(0) === '#') { map[href.slice(1)] = a; }
+      });
       var io = new IntersectionObserver(function (entries) {
         entries.forEach(function (e) {
           if (e.isIntersecting && map[e.target.id]) {

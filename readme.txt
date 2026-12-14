@@ -2,6 +2,13 @@
 
 == Changelog ==
 
+= 1.6.0 =
+* Виправлено інтеграцію UA Project Manager → Pay Box: додано віддалену перевірку ліцензій через REST API Pay Box хабу (uaserver.pp.ua) за доменом і email, пріоритет білого списку (environment=whitelist) незалежно від статусу продажу (enabled) та fallback на admin_email у WP-Cron.
+* Виправлено сторінку «Крилаті фрази»: повернуто рядок пошуку, пошук тепер шукає за текстом самої фрази, значенням, контекстом, назвою книги й автором.
+* Відновлено повний вивід кожної крилатої фрази: цитата, пояснення значення, контекст (хто/де сказав), точне посилання на джерело, оголошення книги та кнопки переходу до кіно й сторінки книги.
+* Посилено AI-генерацію (обов’язкові всі 7 розділів) і парсинг Вікіцитат, відновлення завислих/відхилених книг при активації PRO, кнопку «Дозібрати крилаті фрази», кнопку «Перевірити PRO-ліцензію зараз» та швидку покрокову обробку черги в адмінці.
+* Автоматичне відновлення сторінок /encyclopedia/ і /winged-phrases/ та раннє підключення стилів і скриптів на цих сторінках.
+
 = 1.5.2 =
 * Fix Pay Box PRO detection when duplicate service records share the ua-book-encyclopedia slug; prefer the enabled service that grants the current site whitelist/license.
 * Check email and normalized site-domain whitelist explicitly before regular license lookups.

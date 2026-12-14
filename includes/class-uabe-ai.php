@@ -100,7 +100,7 @@ final class UABE_AI {
             . "quotes — масив об’єктів {text, meaning, context}: реальні крилаті фрази з твору українською, meaning — коротке пояснення значення, context — хто й коли каже,\n"
             . "themes — масив 3–8 тем/жанрів одним-двома словами українською,\n"
             . "character_names — масив імен головних персонажів.\n"
-            . "Розділи не повинні повторювати один одного. Абзаци розділяй порожнім рядком.";
+            . "ОБОВ’ЯЗКОВО заповни кожен із 7 текстових ключів (about, synopsis, background, plot, characters, events, ending) змістовним українським текстом, не залишай їх порожніми. Розділи не повинні повторювати один одного. Абзаци розділяй порожнім рядком.";
 
         $raw = self::request($user, $system, $mode);
         if (is_wp_error($raw)) { return $raw; }
@@ -229,7 +229,8 @@ final class UABE_AI {
         }
         if (!empty($decoded['author']) && is_scalar($decoded['author'])) { $out['author'] = sanitize_text_field($decoded['author']); }
         $out['quotes'] = array();
-        foreach ((array)($decoded['quotes'] ?? array()) as $q) {
+        $raw_quotes = !empty($decoded['quotes']) ? $decoded['quotes'] : ($decoded['phrases'] ?? array());
+        foreach ((array)$raw_quotes as $q) {
             if (is_string($q)) { $q = array('text'=>$q); }
             if (!is_array($q) || empty($q['text']) || !is_scalar($q['text'])) { continue; }
             $t = sanitize_text_field(UABE_Core::utrim((string)$q['text']));

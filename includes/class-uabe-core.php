@@ -200,38 +200,78 @@ final class UABE_Core {
             update_option('uabe_151_phrases_migration_done', '1', false);
         }
 
+        if (get_option('uabe_160_migration_done') !== '1') {
+            if (class_exists('UABE_PayBox')) {
+                UABE_PayBox::clear_cache();
+            }
+            self::create_pages();
+            self::merge_duplicate_books();
+            self::audit_existing_books();
+            if (!empty($s['auto_generate'])) {
+                self::queue_incomplete_books();
+                self::queue_books_without_phrases();
+                if (self::queued_count()) {
+                    self::schedule_batch(10);
+                    if (!defined('DOING_CRON') || !DOING_CRON) { spawn_cron(); }
+                }
+            }
+            update_option('uabe_160_migration_done', '1', false);
+        }
+
         self::recover_generation_queue();
+    }
+
+    public static function ensure_pages() {
+        self::create_pages();
     }
 
     private static function create_pages() {
         $s = self::settings(); $ch = array();
         $catalog = absint($s['catalog_page_id']) ? get_post(absint($s['catalog_page_id'])) : null;
-        if (!$catalog || $catalog->post_type !== 'page') {
+        if (!$catalog || $catalog->post_type !== 'page' || $catalog->post_status === 'trash') {
             $catalog = get_page_by_path('encyclopedia', OBJECT, 'page');
-            if (!$catalog) {
+            if ($catalog && $catalog->post_status === 'trash') {
+                wp_untrash_post($catalog->ID);
+                $catalog = get_post($catalog->ID);
+            }
+            if (!$catalog || $catalog->post_status === 'trash') {
                 $id = wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Книжкова енциклопедія','post_name'=>'encyclopedia','post_content'=>'[ua_book_catalog]'));
                 $catalog = !is_wp_error($id) ? get_post($id) : null;
             }
         }
         if ($catalog && $catalog->post_type === 'page') {
+            $upd = array('ID'=>$catalog->ID);
+            $dirty = false;
+            if ($catalog->post_status !== 'publish') { $upd['post_status'] = 'publish'; $dirty = true; }
             if (!has_shortcode($catalog->post_content, 'ua_book_catalog')) {
-                wp_update_post(array('ID'=>$catalog->ID,'post_content'=>trim($catalog->post_content) . "\n\n[ua_book_catalog]"));
+                $upd['post_content'] = trim($catalog->post_content) . "\n\n[ua_book_catalog]";
+                $dirty = true;
             }
+            if ($dirty) { wp_update_post($upd); }
             $ch['catalog_page_id'] = (int)$catalog->ID;
         }
 
         $phrases = absint($s['phrases_page_id']) ? get_post(absint($s['phrases_page_id'])) : null;
-        if (!$phrases || $phrases->post_type !== 'page') {
+        if (!$phrases || $phrases->post_type !== 'page' || $phrases->post_status === 'trash') {
             $phrases = get_page_by_path('winged-phrases', OBJECT, 'page');
-            if (!$phrases) {
+            if ($phrases && $phrases->post_status === 'trash') {
+                wp_untrash_post($phrases->ID);
+                $phrases = get_post($phrases->ID);
+            }
+            if (!$phrases || $phrases->post_status === 'trash') {
                 $id = wp_insert_post(array('post_type'=>'page','post_status'=>'publish','post_title'=>'Крилаті фрази з книг','post_name'=>'winged-phrases','post_content'=>'[ua_winged_phrases]'));
                 $phrases = !is_wp_error($id) ? get_post($id) : null;
             }
         }
         if ($phrases && $phrases->post_type === 'page') {
+            $upd = array('ID'=>$phrases->ID);
+            $dirty = false;
+            if ($phrases->post_status !== 'publish') { $upd['post_status'] = 'publish'; $dirty = true; }
             if (!has_shortcode($phrases->post_content, 'ua_winged_phrases')) {
-                wp_update_post(array('ID'=>$phrases->ID,'post_content'=>trim($phrases->post_content) . "\n\n[ua_winged_phrases]"));
+                $upd['post_content'] = trim($phrases->post_content) . "\n\n[ua_winged_phrases]";
+                $dirty = true;
             }
+            if ($dirty) { wp_update_post($upd); }
             $ch['phrases_page_id'] = (int)$phrases->ID;
         }
         if ($ch) { self::update_settings($ch); }
@@ -842,6 +882,20 @@ final class UABE_Core {
             }
         }
 
+        // Якщо PRO-ліцензія або AI-режим щойно активувалися — автоматично поставити в чергу книги зі статусом needs_api_key.
+        $current_mode = UABE_AI::mode();
+        $last_mode = (string)get_option('uabe_last_active_ai_mode', '');
+        if ($current_mode !== 'none' && $current_mode !== $last_mode) {
+            update_option('uabe_last_active_ai_mode', $current_mode, false);
+            $s = self::settings();
+            if (!empty($s['auto_generate'])) {
+                self::queue_incomplete_books();
+                self::queue_books_without_phrases();
+            }
+        } elseif ($current_mode === 'none' && $last_mode !== '') {
+            update_option('uabe_last_active_ai_mode', '', false);
+        }
+
         if (self::queued_count()) {
             self::schedule_batch(5);
             if (!defined('DOING_CRON') || !DOING_CRON) { spawn_cron(); }
@@ -952,12 +1006,16 @@ final class UABE_Core {
             ));
             foreach ($ids as $id) {
                 try {
+                    $was_phrases_only = get_post_meta($id, '_uabe_phrases_queued', true) === '1';
                     delete_post_meta($id, '_uabe_phrases_queued');
                     $force = get_post_meta($id, '_uabe_force_next', true) === '1';
                     if ($force) { delete_post_meta($id, '_uabe_force_next'); }
                     $result = self::generate_book($id, $force);
                     if (is_wp_error($result)) {
                         update_post_meta($id, '_uabe_last_error', $result->get_error_message());
+                        if ($was_phrases_only && in_array($result->get_error_code(), array('uabe_transient_error', 'uabe_pro_required'), true) && self::is_book_complete($id)) {
+                            update_post_meta($id, '_uabe_phrases_queued', '1');
+                        }
                     } else {
                         delete_post_meta($id, '_uabe_last_error');
                     }
