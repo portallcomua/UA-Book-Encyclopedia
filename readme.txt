@@ -1,10 +1,17 @@
 === UA Book Encyclopedia ===
+
+== Changelog ==
+
+= 1.5.2 =
+* Fix Pay Box PRO detection when duplicate service records share the ua-book-encyclopedia slug; prefer the enabled service that grants the current site whitelist/license.
+* Check email and normalized site-domain whitelist explicitly before regular license lookups.
+
 Contributors: uaserver
 Tags: books, encyclopedia, hivepress, bookmarket, quotes
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
