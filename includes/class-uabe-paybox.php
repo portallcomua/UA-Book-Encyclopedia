@@ -55,6 +55,7 @@ final class UABE_PayBox {
         $matches = array();
 
         foreach ((array) \UAPM\PayBox\UPB_Services::all() as $candidate) {
+            if (!is_array($candidate)) { continue; }
             $candidate_slug = sanitize_title((string) ($candidate['slug'] ?? ''));
             $candidate_name = strtolower(trim(preg_replace('/\\s+/u', ' ', (string) ($candidate['name'] ?? ''))));
             $is_target_service = self::SERVICE_SLUG === $candidate_slug
