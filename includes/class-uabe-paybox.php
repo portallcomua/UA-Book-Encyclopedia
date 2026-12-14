@@ -18,14 +18,26 @@ final class UABE_PayBox {
 
     public static function register_service() {
         if (!self::manager_available()) { return; }
-        $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
-        if (!$service) {
-            \UAPM\PayBox\UPB_Services::register(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
-                'service_type' => 'license',
-                'description' => 'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
-                'enabled' => 0,
-            ));
+
+        // UAPM may have created this service from its project card using the
+        // project's own slug. Reuse that record by its exact product name
+        // instead of creating a second, empty/disabled service.
+        foreach ((array) \UAPM\PayBox\UPB_Services::all() as $candidate) {
+            if (!is_array($candidate) || 'license' !== ($candidate['service_type'] ?? 'license')) {
+                continue;
+            }
+            $slug = sanitize_title((string) ($candidate['slug'] ?? ''));
+            $name = strtolower(trim(preg_replace('/\\s+/u', ' ', (string) ($candidate['name'] ?? ''))));
+            if (self::SERVICE_SLUG === $slug || 'ua book encyclopedia' === $name) {
+                return;
+            }
         }
+
+        \UAPM\PayBox\UPB_Services::register(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
+            'service_type' => 'license',
+            'description' => 'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
+            'enabled' => 0,
+        ));
     }
 
     /**
@@ -43,8 +55,13 @@ final class UABE_PayBox {
         $matches = array();
 
         foreach ((array) \UAPM\PayBox\UPB_Services::all() as $candidate) {
+            $candidate_slug = sanitize_title((string) ($candidate['slug'] ?? ''));
+            $candidate_name = strtolower(trim(preg_replace('/\\s+/u', ' ', (string) ($candidate['name'] ?? ''))));
+            $is_target_service = self::SERVICE_SLUG === $candidate_slug
+                || 'ua book encyclopedia' === $candidate_name;
+
             if (!is_array($candidate)
-                || self::SERVICE_SLUG !== ($candidate['slug'] ?? '')
+                || !$is_target_service
                 || 'license' !== ($candidate['service_type'] ?? 'license')
                 || empty($candidate['id'])) {
                 continue;
