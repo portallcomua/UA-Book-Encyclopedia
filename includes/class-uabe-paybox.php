@@ -18,9 +18,9 @@ final class UABE_PayBox {
 
     public static function register_service() {
         if (!self::manager_available()) { return; }
-        $service = \UAPM\\PayBox\\UPB_Services::by_slug(self::SERVICE_SLUG);
+        $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
         if (!$service && function_exists('\\UAPM\\PayBox\\upb_register_service')) {
-            \\UAPM\\PayBox\\upb_register_service(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
+            \UAPM\PayBox\upb_register_service(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
                 'service_type' => 'license',
                 'description' => 'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
                 'enabled' => 0,
@@ -39,10 +39,10 @@ final class UABE_PayBox {
         $user = wp_get_current_user();
         $email = ($user && !empty($user->user_email) && is_email($user->user_email))
             ? strtolower($user->user_email) : '';
-        $domain = \UAPM\\PayBox\\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
+        $domain = \UAPM\PayBox\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
         $matches = array();
 
-        foreach ((array) \UAPM\\PayBox\\UPB_Services::all() as $candidate) {
+        foreach ((array) \UAPM\PayBox\UPB_Services::all() as $candidate) {
             if (!is_array($candidate)
                 || self::SERVICE_SLUG !== ($candidate['slug'] ?? '')
                 || 'license' !== ($candidate['service_type'] ?? 'license')
@@ -51,9 +51,9 @@ final class UABE_PayBox {
             }
 
             $id = (int) $candidate['id'];
-            $whitelisted = \UAPM\\PayBox\\UPB_Freemius::is_whitelisted($id, $email, $domain);
-            $email_active = $email && \UAPM\\PayBox\\UPB_Freemius::is_email_active($id, $email);
-            $domain_active = $domain && \UAPM\\PayBox\\UPB_Freemius::is_domain_active($id, $domain);
+            $whitelisted = \UAPM\PayBox\UPB_Freemius::is_whitelisted($id, $email, $domain);
+            $email_active = $email && \UAPM\PayBox\UPB_Freemius::is_email_active($id, $email);
+            $domain_active = $domain && \UAPM\PayBox\UPB_Freemius::is_domain_active($id, $domain);
 
             // Whitelist match has priority over enabled state and duplicate rows.
             $score = 0;
@@ -70,7 +70,7 @@ final class UABE_PayBox {
             return $matches[0]['service'];
         }
 
-        return \UAPM\\PayBox\\UPB_Services::by_slug(self::SERVICE_SLUG);
+        return \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
     }
 
     public static function is_pro() {
@@ -81,22 +81,22 @@ final class UABE_PayBox {
         $user = wp_get_current_user();
         $email = ($user && !empty($user->user_email) && is_email($user->user_email))
             ? $user->user_email : '';
-        $domain = \UAPM\\PayBox\\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
+        $domain = \UAPM\PayBox\UPB_Freemius::normalize_domain(wp_parse_url(home_url('/'), PHP_URL_HOST));
         $service_id = (int) $service['id'];
 
         // Explicit whitelist is a grant, not a paid transaction: it works even
         // if checkout/sales for this service are currently disabled.
-        if (\UAPM\\PayBox\\UPB_Freemius::is_whitelisted($service_id, $email, $domain)) {
+        if (\UAPM\PayBox\UPB_Freemius::is_whitelisted($service_id, $email, $domain)) {
             return true;
         }
 
         // Paid licenses still require the service to be enabled.
         if (empty($service['enabled'])) { return false; }
-        if ($email && \UAPM\\PayBox\\UPB_Freemius::is_email_active($service_id, $email)) {
+        if ($email && \UAPM\PayBox\UPB_Freemius::is_email_active($service_id, $email)) {
             return true;
         }
         return $domain
-            ? (bool) \\UAPM\\PayBox\\UPB_Freemius::is_domain_active($service_id, $domain)
+            ? (bool) \UAPM\PayBox\UPB_Freemius::is_domain_active($service_id, $domain)
             : false;
     }
 }
