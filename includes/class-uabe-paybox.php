@@ -13,13 +13,13 @@ final class UABE_PayBox {
     }
 
     public static function manager_available() {
-        return class_exists('\UAPM\\PayBox\\UPB_Services') && class_exists('\UAPM\\PayBox\\UPB_Freemius');
+        return class_exists('UAPM\\PayBox\\UPB_Services') && class_exists('UAPM\\PayBox\\UPB_Freemius');
     }
 
     public static function register_service() {
         if (!self::manager_available()) { return; }
         $service = \UAPM\PayBox\UPB_Services::by_slug(self::SERVICE_SLUG);
-        if (!$service && function_exists('\\UAPM\\PayBox\\upb_register_service')) {
+        if (!$service) {
             \UAPM\PayBox\upb_register_service(self::SERVICE_SLUG, 'UA Book Encyclopedia', array(
                 'service_type' => 'license',
                 'description' => 'PRO access for UA Book Encyclopedia: AI book research, generation and automatic publishing.',
