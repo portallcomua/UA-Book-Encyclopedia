@@ -3,7 +3,7 @@
  * Plugin Name: UA Book Encyclopedia
  * Plugin URI: https://github.com/portallcomua/UA-Book-Encyclopedia
  * Description: Книжкова енциклопедія BookMarket: автоматичні сторінки книг з оголошень HivePress, описи, переказ сюжету, крилаті фрази, екранізації з /films/, перелінковка та пошук.
- * Version: 1.5.4
+ * Version: 1.5.5
  * Update URI: https://github.com/portallcomua/UA-Book-Encyclopedia
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -16,7 +16,7 @@
 
 if (!defined('ABSPATH')) { exit; }
 
-define('UABE_VERSION', '1.5.4');
+define('UABE_VERSION', '1.5.5');
 define('UABE_FILE', __FILE__);
 define('UABE_PATH', plugin_dir_path(__FILE__));
 define('UABE_URL', plugin_dir_url(__FILE__));
